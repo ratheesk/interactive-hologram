@@ -1,0 +1,257 @@
+import * as THREE from 'three';
+import { HologramRenderer } from './hologram.js';
+import { getGlowTexture } from './butterfly.js';
+import { Jellyfish } from './jellyfish.js';
+import { Particles } from './particles.js';
+import { connect } from './net.js';
+
+const scene = new THREE.Scene();
+const holo = new HologramRenderer(document.getElementById('holo'), scene);
+const particles = new Particles();
+scene.add(particles.object);
+
+// ---- Jellyfish (hover at fixed spots so they're easy to touch) -----------
+const HUES = [190, 300, 160, 45];
+const HOME_Y = 0.45;
+// [x, z] home positions and scale for 1..4 jellyfish
+const LAYOUTS = [
+  { scale: 1, spots: [[0, 0]] },
+  { scale: 0.65, spots: [[-0.85, 0], [0.85, 0]] },
+  { scale: 0.55, spots: [[0, -0.8], [-0.8, 0.5], [0.8, 0.5]] },
+  { scale: 0.5, spots: [[-0.8, -0.8], [0.8, -0.8], [-0.8, 0.8], [0.8, 0.8]] },
+];
+const creatures = [];
+function setCreatureCount(n) {
+  n = Math.max(1, Math.min(LAYOUTS.length, n));
+  if (creatures.length === n) return;
+  while (creatures.length) scene.remove(creatures.pop().object);
+  const { scale, spots } = LAYOUTS[n - 1];
+  spots.forEach(([x, z], i) => {
+    const j = new Jellyfish({ hue: HUES[i], scale, home: new THREE.Vector3(x, HOME_Y, z) });
+    creatures.push(j);
+    scene.add(j.object);
+  });
+}
+
+// ---- Interaction (tap-to-test, control page, and hand tracking) ---------
+/** A fingertip touched the hologram volume at world point p. */
+function touch(p) {
+  if (!creatures[0].object.visible) return;
+  const point = new THREE.Vector3(p.x, p.y, p.z);
+  let nearest = creatures[0];
+  for (const c of creatures) {
+    if (c.hitCenter().distanceTo(point) < nearest.hitCenter().distanceTo(point)) nearest = c;
+  }
+  particles.burst(point, nearest.hue);
+  for (const c of creatures) {
+    if (c.hitCenter().distanceTo(point) < c.hitRadius + 0.4) c.startle(point);
+  }
+}
+
+// ---- Settings (persisted on this device) ---------------------------------
+const STORE = 'holo-settings';
+Object.assign(holo.settings, JSON.parse(localStorage.getItem(STORE) || '{}'), { guides: false });
+let count = Number(localStorage.getItem('holo-count')) || 1;
+setCreatureCount(count);
+
+const panel = document.getElementById('panel');
+const inputs = panel.querySelectorAll('[data-setting]');
+function syncInputs() {
+  for (const el of inputs) {
+    const key = el.dataset.setting;
+    if (el.type === 'checkbox') el.checked = holo.settings[key];
+    else el.value = holo.settings[key];
+  }
+  document.getElementById('count').value = count;
+}
+let sendInfo = () => {};
+function applySettings() {
+  holo.layout();
+  sendInfo();
+  localStorage.setItem(STORE, JSON.stringify(holo.settings));
+  localStorage.setItem('holo-count', count);
+}
+for (const el of inputs) {
+  el.addEventListener('input', () => {
+    holo.settings[el.dataset.setting] = el.type === 'checkbox' ? el.checked : Number(el.value);
+    applySettings();
+  });
+}
+document.getElementById('count').addEventListener('input', (e) => {
+  count = Number(e.target.value);
+  setCreatureCount(count);
+  applySettings();
+});
+syncInputs();
+holo.layout();
+
+// Panel shows guides while open; hides itself so it doesn't show in the pyramid.
+const gear = document.getElementById('gear');
+function openPanel(open) {
+  panel.hidden = !open;
+  holo.settings.guides = open;
+  holo.layout();
+}
+gear.addEventListener('click', (e) => {
+  e.stopPropagation();
+  openPanel(panel.hidden);
+});
+document.getElementById('close').addEventListener('click', () => openPanel(false));
+document.getElementById('fullscreen').addEventListener('click', async () => {
+  try {
+    await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
+  } catch {
+    /* iOS Safari: use "Add to Home Screen" instead */
+  }
+  openPanel(false);
+});
+
+// Fade the gear icon out after a few seconds of no input.
+let idleTimer;
+function wake() {
+  document.body.classList.remove('idle');
+  clearTimeout(idleTimer);
+  idleTimer = setTimeout(() => panel.hidden && document.body.classList.add('idle'), 3000);
+}
+['pointerdown', 'pointermove'].forEach((ev) => window.addEventListener(ev, wake));
+wake();
+
+// Tap anywhere on the hologram = test touch on a random jellyfish.
+document.getElementById('holo').addEventListener('pointerdown', () => {
+  if (!panel.hidden) return;
+  const b = creatures[Math.floor(Math.random() * creatures.length)];
+  const p = b.hitCenter();
+  touch({ x: p.x + (Math.random() - 0.5) * 0.4, y: p.y, z: p.z + (Math.random() - 0.5) * 0.4 });
+});
+
+// Keep the screen awake where supported (needs HTTPS or localhost).
+navigator.wakeLock?.request('screen').catch(() => {});
+
+// ---- Fingers from the laptop hand tracker --------------------------------
+// Each finger is a ray from the webcam through the fingertip (world coords), plus
+// an estimated fingertip point. The ray is accurate; the depth along it is rough,
+// so hits are tested against the ray and `near` gates out hands far from the pyramid.
+const cursors = [0, 1].map(() => {
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: getGlowTexture(), color: 0xaaf0ff, transparent: true,
+    depthWrite: false, blending: THREE.AdditiveBlending,
+  }));
+  s.scale.setScalar(0.5);
+  s.visible = false;
+  scene.add(s);
+  return s;
+});
+let fingers = [];
+let fingersAt = 0;
+const lastHit = new Map(); // creature -> time
+
+function handleFingers(list) {
+  fingers = list;
+  fingersAt = performance.now();
+}
+
+function updateFingers() {
+  if (performance.now() - fingersAt > 400) fingers = [];
+  cursors.forEach((c, i) => {
+    const f = fingers[i];
+    c.visible = !!f?.near;
+    if (c.visible) c.position.lerp(new THREE.Vector3(f.p.x, f.p.y, f.p.z), 0.5);
+  });
+  const now = performance.now();
+  for (const f of fingers) {
+    if (!f.near) continue;
+    const o = new THREE.Vector3(f.o.x, f.o.y, f.o.z);
+    const d = new THREE.Vector3(f.d.x, f.d.y, f.d.z).normalize();
+    for (const b of creatures) {
+      const center = b.hitCenter();
+      const toB = center.clone().sub(o);
+      const closest = o.clone().addScaledVector(d, toB.dot(d));
+      if (closest.distanceTo(center) < b.hitRadius && now - (lastHit.get(b) || 0) > 600) {
+        lastHit.set(b, now);
+        touch(closest);
+      }
+    }
+  }
+}
+
+// ---- Calibration mode (driven by the laptop tracker) ---------------------
+const calibEl = document.getElementById('calib');
+const target = new THREE.Group();
+target.add(new THREE.Sprite(new THREE.SpriteMaterial({
+  map: getGlowTexture(), color: 0xffffff, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+})));
+target.visible = false;
+scene.add(target);
+
+/** Show white dots at the given screen points (CSS px from centre) on black. */
+function calibMarker(msg) {
+  calibEl.hidden = false;
+  const cx = window.innerWidth / 2;
+  const cy = window.innerHeight / 2;
+  calibEl.replaceChildren(...msg.pts.map((p) => {
+    const d = document.createElement('div');
+    d.className = 'calib-dot';
+    Object.assign(d.style, {
+      left: `${cx + p.x - msg.r}px`, top: `${cy + p.y - msg.r}px`, width: `${2 * msg.r}px`, height: `${2 * msg.r}px`,
+    });
+    return d;
+  }));
+  // Ack once the dots have actually been painted.
+  requestAnimationFrame(() => requestAnimationFrame(() => net.send({ type: 'calib-ack', i: msg.i })));
+}
+
+function calibTarget(on) {
+  calibEl.hidden = true;
+  target.visible = on;
+  for (const b of creatures) b.object.visible = !on;
+}
+
+function calibEnd() {
+  calibEl.hidden = true;
+  calibTarget(false);
+}
+
+// ---- Network: events from the laptop (control page / hand tracker) -------
+const statusDot = document.getElementById('status');
+function displayInfo() {
+  return {
+    type: 'display-info', w: window.innerWidth, h: window.innerHeight,
+    size: holo.settings.size, gap: holo.settings.gap,
+  };
+}
+const net = connect({
+  role: 'display',
+  onStatus: (ok) => {
+    statusDot.classList.toggle('ok', ok);
+    if (ok) net.send(displayInfo());
+  },
+  onMessage: (msg) => {
+    if (msg.type === 'touch') touch(msg);
+    if (msg.type === 'fingers') handleFingers(msg.list);
+    if (msg.type === 'request-info') net.send(displayInfo());
+    if (msg.type === 'calib-marker') calibMarker(msg);
+    if (msg.type === 'calib-target') calibTarget(msg.on);
+    if (msg.type === 'calib-end') calibEnd();
+    if (msg.type === 'count') {
+      count = msg.count;
+      setCreatureCount(count);
+      syncInputs();
+      applySettings();
+    }
+  },
+});
+sendInfo = () => net.send(displayInfo());
+window.addEventListener('resize', () => sendInfo());
+
+// ---- Loop ----------------------------------------------------------------
+const clock = new THREE.Clock();
+function frame() {
+  const dt = Math.min(clock.getDelta(), 0.05);
+  for (const b of creatures) b.update(dt);
+  updateFingers();
+  if (target.visible) target.scale.setScalar(0.7 + 0.2 * Math.sin(clock.elapsedTime * 4));
+  particles.update(dt);
+  holo.render();
+  requestAnimationFrame(frame);
+}
+frame();

@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Hologram Tracker</title>
+  <style>
+    body { margin: 0; background: #05090d; color: #9cd; font: 14px system-ui, sans-serif; display: flex; gap: 20px; padding: 20px; box-sizing: border-box; min-height: 100vh; }
+    .stage { position: relative; flex: 1; max-width: 1100px; align-self: flex-start; }
+    #cam, #overlay { width: 100%; display: block; border-radius: 10px; }
+    #overlay { position: absolute; inset: 0; }
+    aside { width: 300px; display: flex; flex-direction: column; gap: 14px; }
+    h1 { font-size: 18px; margin: 0; color: #cef; font-weight: 600; }
+    .meta { font-size: 12px; color: #678; display: flex; gap: 10px; }
+    #status { padding: 10px 12px; border-radius: 8px; background: #0d1a24; line-height: 1.4; }
+    #status.ok { background: #0d2a1c; color: #8eb; }
+    #status.err { background: #2a1010; color: #f99; }
+    button { padding: 10px 14px; border-radius: 8px; border: 1px solid #2a4a5a; background: #0d2230; color: #bdf; font: inherit; cursor: pointer; text-align: left; }
+    button:disabled { opacity: .5; cursor: default; }
+    button small { display: block; color: #678; margin-top: 2px; }
+    label { display: flex; align-items: center; gap: 8px; }
+    ol { margin: 0; padding-left: 18px; color: #789; font-size: 13px; line-height: 1.5; }
+    #calibInfo { font-size: 12px; color: #678; }
+    #framing { padding: 10px 12px; border-radius: 8px; background: #2a2008; color: #fd8; line-height: 1.4; }
+    #framing[hidden] { display: none; }
+  </style>
+</head>
+<body>
+  <div class="stage">
+    <video id="cam" playsinline muted></video>
+    <canvas id="overlay"></canvas>
+  </div>
+  <aside>
+    <h1>Hologram tracker</h1>
+    <div class="meta"><span id="net">connecting…</span><span id="phone">no phone</span></div>
+    <div id="status">Starting…</div>
+    <ol>
+      <li>Open the hologram page on the phone, put the pyramid on it.</li>
+      <li>Place it where the webcam sees the hologram (about level with the camera works best).</li>
+      <li>Keep hands away and press <b>Calibrate hologram</b> (~15 s).</li>
+      <li>Press <b>Calibrate finger</b> and hold your fingertip on the glowing dot.</li>
+    </ol>
+    <button id="calibrate">1. Calibrate hologram<small>Flashes dots on the phone to locate the hologram</small></button>
+    <button id="finger">2. Calibrate finger<small>Learns your finger's distance from the camera</small></button>
+    <label>Viewer stands
+      <select id="viewer">
+        <option value="opposite">opposite the laptop (best)</option>
+        <option value="same">beside the laptop (best)</option>
+        <option value="left">left of laptop (rough)</option>
+        <option value="right">right of laptop (rough)</option>
+      </select>
+    </label>
+    <label>Depth tolerance <input id="gate" type="range" min="0.5" max="10" step="0.5" value="3" /> <span id="gateVal">3</span></label>
+    <div id="calibInfo"></div>
+    <div id="framing" hidden></div>
+  </aside>
+  <script type="module" src="/js/tracker.js"></script>
+</body>
+</html>

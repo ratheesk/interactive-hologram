@@ -1,0 +1,82 @@
+import * as THREE from 'three';
+import { getGlowTexture } from './butterfly.js';
+
+/**
+ * Pool of glowing points for the sparkle bursts spawned on touch.
+ * Fading is done by darkening vertex colours (additive blending => black = invisible).
+ */
+export class Particles {
+  constructor(count = 600) {
+    this.count = count;
+    this.pos = new Float32Array(count * 3);
+    this.col = new Float32Array(count * 3);
+    this.vel = new Float32Array(count * 3);
+    this.life = new Float32Array(count); // remaining seconds
+    this.maxLife = new Float32Array(count);
+    this.base = Array.from({ length: count }, () => new THREE.Color());
+    this.next = 0;
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(this.pos, 3));
+    geo.setAttribute('color', new THREE.BufferAttribute(this.col, 3));
+    this.object = new THREE.Points(
+      geo,
+      new THREE.PointsMaterial({
+        size: 0.12,
+        map: getGlowTexture(),
+        vertexColors: true,
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      })
+    );
+    this.object.frustumCulled = false;
+  }
+
+  spawn(p, v, color, life) {
+    const i = this.next;
+    this.next = (this.next + 1) % this.count;
+    this.pos.set([p.x, p.y, p.z], i * 3);
+    this.vel.set([v.x, v.y, v.z], i * 3);
+    this.base[i].copy(color);
+    this.life[i] = this.maxLife[i] = life;
+  }
+
+  /** Radial burst of sparkles at a point. */
+  burst(point, hue = 195, n = 90) {
+    const v = new THREE.Vector3();
+    const c = new THREE.Color();
+    for (let k = 0; k < n; k++) {
+      v.randomDirection().multiplyScalar(0.6 + Math.random() * 1.6);
+      c.setHSL((hue + (Math.random() - 0.5) * 40) / 360, 1, 0.5 + Math.random() * 0.3);
+      this.spawn(point, v, c, 0.8 + Math.random() * 0.9);
+    }
+  }
+
+  update(dt) {
+    const drag = Math.exp(-dt * 1.8);
+    for (let i = 0; i < this.count; i++) {
+      if (this.life[i] <= 0) {
+        this.col[i * 3] = this.col[i * 3 + 1] = this.col[i * 3 + 2] = 0;
+        continue;
+      }
+      this.life[i] -= dt;
+      const j = i * 3;
+      this.vel[j] *= drag;
+      this.vel[j + 1] = this.vel[j + 1] * drag + (this.maxLife[i] > 3 ? 0.25 * (1 - drag) : 0);
+      this.vel[j + 2] *= drag;
+      this.pos[j] += this.vel[j] * dt;
+      this.pos[j + 1] += this.vel[j + 1] * dt;
+      this.pos[j + 2] += this.vel[j + 2] * dt;
+      // Fade in quickly, fade out over the remaining life.
+      const t = this.life[i] / this.maxLife[i];
+      const a = Math.min(1, (1 - t) * 8) * Math.min(1, t * 2.5);
+      const b = this.base[i];
+      this.col[j] = b.r * a;
+      this.col[j + 1] = b.g * a;
+      this.col[j + 2] = b.b * a;
+    }
+    this.object.geometry.attributes.position.needsUpdate = true;
+    this.object.geometry.attributes.color.needsUpdate = true;
+  }
+}

@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Hologram Control</title>
+  <style>
+    body { margin: 0; min-height: 100vh; background: #05090d; color: #9cd; font: 15px system-ui, sans-serif;
+           display: flex; flex-direction: column; align-items: center; gap: 16px; padding: 24px; box-sizing: border-box; }
+    h1 { font-size: 18px; font-weight: 600; margin: 0; color: #cef; }
+    .status { font-size: 13px; } .status b { color: #a55; } .status.ok b { color: #3b7; }
+    #pad { width: 360px; height: 360px; border: 1px solid #234; border-radius: 12px; background:
+           radial-gradient(circle, #0c2230 0, #05090d 70%); cursor: crosshair; touch-action: none; }
+    label { display: flex; gap: 12px; align-items: center; }
+    .row { display: flex; gap: 8px; }
+    button { padding: 8px 14px; border-radius: 8px; border: 1px solid #2a4a5a; background: #0d2230; color: #bdf; font: inherit; cursor: pointer; }
+    p { max-width: 380px; margin: 0; font-size: 13px; color: #678; text-align: center; }
+  </style>
+</head>
+<body>
+  <h1>Hologram control</h1>
+  <div class="status" id="status">Server: <b>connecting…</b></div>
+  <p>Top-down view of the space above the pyramid. Click or drag to "touch" the hologram on every connected phone.</p>
+  <canvas id="pad" width="720" height="720"></canvas>
+  <label>Touch height <input id="height" type="range" min="-1" max="1.2" step="0.05" value="0.2" /></label>
+  <div class="row">
+    <span style="align-self:center">Jellyfish:</span>
+    <button data-count="1">1</button><button data-count="2">2</button>
+    <button data-count="3">3</button><button data-count="4">4</button>
+  </div>
+
+  <script type="module">
+    import { connect } from '/js/net.js';
+
+    const statusEl = document.getElementById('status');
+    const net = connect({
+      role: 'control',
+      onStatus: (ok) => {
+        statusEl.classList.toggle('ok', ok);
+        statusEl.querySelector('b').textContent = ok ? 'connected' : 'disconnected';
+      },
+    });
+
+    // Pad covers world x/z in [-1.6, 1.6]. Front of the hologram (z+) is at the bottom.
+    const pad = document.getElementById('pad');
+    const ctx = pad.getContext('2d');
+    const RANGE = 1.6;
+    const marks = [];
+
+    function send(e) {
+      const r = pad.getBoundingClientRect();
+      const u = (e.clientX - r.left) / r.width;
+      const v = (e.clientY - r.top) / r.height;
+      const msg = {
+        type: 'touch',
+        x: (u * 2 - 1) * RANGE,
+        y: Number(document.getElementById('height').value),
+        z: (v * 2 - 1) * RANGE,
+      };
+      net.send(msg);
+      marks.push({ u, v, t: performance.now() });
+    }
+
+    let dragging = false, last = 0;
+    pad.addEventListener('pointerdown', (e) => { dragging = true; send(e); });
+    pad.addEventListener('pointermove', (e) => {
+      if (dragging && performance.now() - last > 120) { last = performance.now(); send(e); }
+    });
+    window.addEventListener('pointerup', () => (dragging = false));
+
+    document.querySelectorAll('[data-count]').forEach((b) =>
+      b.addEventListener('click', () => net.send({ type: 'count', count: Number(b.dataset.count) }))
+    );
+
+    (function draw() {
+      const W = pad.width;
+      ctx.clearRect(0, 0, W, W);
+      ctx.strokeStyle = '#1d3a4a';
+      ctx.strokeRect(W * 0.35, W * 0.35, W * 0.3, W * 0.3);
+      ctx.fillStyle = '#3a6a80';
+      ctx.font = '22px system-ui';
+      ctx.textAlign = 'center';
+      ctx.fillText('FRONT', W / 2, W - 16);
+      ctx.fillText('BACK', W / 2, 32);
+      const now = performance.now();
+      for (const m of marks) {
+        const a = 1 - (now - m.t) / 1000;
+        if (a <= 0) continue;
+        ctx.beginPath();
+        ctx.arc(m.u * W, m.v * W, 10 + (1 - a) * 40, 0, Math.PI * 2);
+        ctx.strokeStyle = `rgba(80, 210, 255, ${a})`;
+        ctx.lineWidth = 3;
+        ctx.stroke();
+      }
+      while (marks.length && now - marks[0].t > 1000) marks.shift();
+      requestAnimationFrame(draw);
+    })();
+  </script>
+</body>
+</html>
