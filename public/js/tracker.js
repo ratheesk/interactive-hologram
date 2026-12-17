@@ -685,19 +685,25 @@ function viewerDir() {
   return { x: v[0], z: v[1] };
 }
 
+/** Viewer's right direction in phone coords (x, y) — phone y is world z. */
+function viewerRight() {
+  const v = viewerDir();
+  return [v.z, -v.x];
+}
+
 async function fingerCalibrate() {
   const ready = cams.filter((c) => c.calib);
   if (!ready.length) return setStatus('Run the hologram calibration first.', 'err');
   busy = true;
   $('finger').disabled = true;
-  // Points on the inner calibration pyramid (shaped like the real one): its four
-  // top corners as the viewer sees them, then the centre of its top.
+  // Points on the inner calibration pyramid that the viewer can tell apart. A
+  // Pepper's-ghost face shows a flat image, so only left/right and height are
+  // visible; all these points lie in the plane facing the viewer.
   const LABEL = {
-    'front-left': 'the FRONT-LEFT corner (nearest you, left)',
-    'front-right': 'the FRONT-RIGHT corner (nearest you, right)',
-    'back-right': 'the BACK-RIGHT corner (far side, right)',
-    'back-left': 'the BACK-LEFT corner (far side, left)',
+    left: 'the middle of the LEFT edge of the top',
+    right: 'the middle of the RIGHT edge of the top',
     top: 'the CENTRE of the top',
+    apex: 'the BOTTOM POINT',
   };
   const targets = Object.keys(LABEL);
   try {
@@ -799,8 +805,12 @@ async function fingerCalibrate() {
           dx.push(want[0] - got[0]);
           dy.push(want[1] - got[1]);
         }
-        const ox = median(dx);
-        const oy = median(dy);
+        // Only the viewer's left/right is meaningful: depth along their line of
+        // sight can't be seen in the hologram, so touches don't pin it down.
+        const r = viewerRight();
+        const lat = median(dx.map((x0, i) => x0 * r[0] + dy[i] * r[1]));
+        const ox = lat * r[0];
+        const oy = lat * r[1];
         c.calib.off = { x: ox, y: oy };
         c.save();
         report.push(`${c.label}: offset ${(Math.hypot(ox, oy) * c.pxPerCss()).toFixed(0)} px`);
@@ -821,6 +831,10 @@ async function fingerCalibrate() {
       const { u } = M.worldScale(display);
       const n = c.toward;
       const D0 = c.focal() / c.mapScale();
+      {
+        const r = viewerRight();
+        if (Math.abs(E1[0] * r[0] + E1[1] * r[1]) < 0.7) ox = 0; // its lateral = viewer depth
+      }
       c.calib.kc = median(ss.map((s) => {
         const depth = s.T.x * n.x + s.T.z * n.z;
         return ((D0 - depth * u) * s.ppm) / (c.focal() * M.CSS_PX_PER_METER);
@@ -844,11 +858,15 @@ async function fingerCalibrate() {
       if (pairs.length >= 3) {
         // Offset only (median, robust to one sloppy touch). Fitting a stretch from a
         // handful of touches amplified noise instead of fixing it.
-        fuseCorr = {};
+        // Offsets only along what the viewer can see (left/right, height), median.
+        const [rx, rz] = viewerRight();
+        const lat = median(pairs.map((q) => (q.T.x - q.p.x) * rx + (q.T.z - q.p.z) * rz));
+        const up = median(pairs.map((q) => q.T.y - q.p.y));
+        fuseCorr = { x: { k: 1, b: lat * rx }, y: { k: 1, b: up }, z: { k: 1, b: lat * rz } };
         let err = 0;
-        for (const ax of ['x', 'y', 'z']) {
-          fuseCorr[ax] = { k: 1, b: median(pairs.map((q) => q.T[ax] - q.p[ax])) };
-          err += pairs.reduce((sum, q) => sum + (q.p[ax] + fuseCorr[ax].b - q.T[ax]) ** 2, 0);
+        for (const q of pairs) {
+          const dl = (q.T.x - q.p.x - lat * rx) * rx + (q.T.z - q.p.z - lat * rz) * rz;
+          err += dl ** 2 + (q.T.y - q.p.y - up) ** 2;
         }
         localStorage.setItem('holo-fuse-corr', JSON.stringify(fuseCorr));
         report.push(`3D correction from ${pairs.length} targets, leftover error ${Math.sqrt(err / pairs.length).toFixed(2)} units`);
@@ -964,7 +982,14 @@ function track() {
   if (fused) fused.p = filter3(fused.p);
   else filter3(null);
   if (fused) {
-    fingersOut = [{ p: fused.p, exact: true, near: true }];
+    // Judge the touch as the viewer sees it: compare left/right + height along
+    // their line of sight, and only require the finger to be roughly inside the
+    // pyramid in depth (the hologram shows no depth).
+    const v = viewerDir();
+    const p = fused.p;
+    const depth = p.x * v.x + p.z * v.z;
+    const o = { x: p.x + v.x * 20, y: p.y, z: p.z + v.z * 20 };
+    fingersOut = [{ p, o, d: { x: -v.x, y: 0, z: -v.z }, near: Math.abs(depth) < Number($('gate').value) }];
   } else if (seen.length) {
     // Fallback: one camera, hit test along its line of sight.
     const { p, o, d, near } = seen[0].cam.singleEstimate(seen[0].hand);

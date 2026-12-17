@@ -275,8 +275,8 @@ function calibMarker(msg) {
 
 /**
  * Finger calibration: show the inner pyramid and light up one point on it —
- * a top corner (front-left, front-right, back-right, back-left, as the viewer
- * sees them) or the centre of the top. `viewer` is the world direction {x, z}
+ * the middle of its top's left or right edge (as the viewer sees them), the
+ * centre of the top, or its bottom point. `viewer` is the world direction {x, z}
  * from the hologram toward the person watching. Replies with the point's
  * world position. The jellyfish are hidden meanwhile.
  */
@@ -289,10 +289,13 @@ function calibTarget(msg) {
   if (!calibrating) return;
   const front = new THREE.Vector3(msg.viewer?.x ?? 0, 0, msg.viewer?.z ?? 1);
   const right = new THREE.Vector3(front.z, 0, -front.x); // viewer's right
+  // Only points the viewer can tell apart: a Pepper's-ghost face shows a flat
+  // image, so points differing only in depth (e.g. front vs back corners) look
+  // identical. These all lie in the plane facing the viewer.
   const pos = new THREE.Vector3(0, CAL_TOP_Y, 0);
-  const [fb, lr] = msg.where === 'top' ? [0, 0] : msg.where.split('-'); // e.g. 'front-left'
-  if (fb) pos.addScaledVector(front, (fb === 'front' ? 1 : -1) * CAL_HALF);
-  if (lr) pos.addScaledVector(right, (lr === 'right' ? 1 : -1) * CAL_HALF);
+  if (msg.where === 'left') pos.addScaledVector(right, -CAL_HALF);
+  if (msg.where === 'right') pos.addScaledVector(right, CAL_HALF);
+  if (msg.where === 'apex') pos.y = CAL_APEX_Y;
   targetMark.position.copy(pos);
   net.send({ type: 'calib-target-pos', where: msg.where, pos: { x: pos.x, y: pos.y, z: pos.z } });
 }
@@ -336,7 +339,7 @@ const net = preview ? { send() {} } : connect({
 });
 sendInfo = () => net.send(displayInfo());
 // `?preview&calib` shows the finger-calibration pyramid (for checking how it looks).
-if (preview && new URLSearchParams(location.search).has('calib')) calibTarget({ on: true, where: 'front-left' });
+if (preview && new URLSearchParams(location.search).has('calib')) calibTarget({ on: true, where: 'left' });
 
 // Share touch zones with the tracker so it can draw them over the webcam view.
 const v3 = (v) => ({ x: v.x, y: v.y, z: v.z });
