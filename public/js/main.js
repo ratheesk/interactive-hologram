@@ -38,14 +38,37 @@ function setCreatureCount(n) {
 function touch(p) {
   if (!creatures[0].object.visible) return;
   const point = new THREE.Vector3(p.x, p.y, p.z);
+  const dist = (c) => {
+    const z = c.hitZone();
+    return new THREE.Line3(z.a, z.b).closestPointToPoint(point, true, new THREE.Vector3()).distanceTo(point) - z.r;
+  };
   let nearest = creatures[0];
-  for (const c of creatures) {
-    if (c.hitCenter().distanceTo(point) < nearest.hitCenter().distanceTo(point)) nearest = c;
-  }
+  for (const c of creatures) if (dist(c) < dist(nearest)) nearest = c;
   particles.burst(point, nearest.hue);
-  for (const c of creatures) {
-    if (c.hitCenter().distanceTo(point) < c.hitRadius + 0.4) c.startle(point);
+  for (const c of creatures) if (dist(c) < 0.4) c.startle(point);
+}
+
+/** A creature was hit by a finger at `point`. */
+function hit(c, point) {
+  if (!c.object.visible) return;
+  particles.burst(point, c.hue);
+  c.startle(point);
+}
+
+/**
+ * Closest approach between a ray (o, unit d) and a segment a-b.
+ * Returns the distance and the point on the ray, found by sampling the segment.
+ */
+function rayToSegment(o, d, a, b) {
+  let best = { dist: Infinity, point: null };
+  const q = new THREE.Vector3();
+  for (let i = 0; i <= 16; i++) {
+    q.lerpVectors(a, b, i / 16);
+    const onRay = o.clone().addScaledVector(d, q.clone().sub(o).dot(d));
+    const dist = onRay.distanceTo(q);
+    if (dist < best.dist) best = { dist, point: onRay };
   }
+  return best;
 }
 
 // ---- Settings (persisted on this device) ---------------------------------
@@ -162,13 +185,12 @@ function updateFingers() {
     if (!f.near) continue;
     const o = new THREE.Vector3(f.o.x, f.o.y, f.o.z);
     const d = new THREE.Vector3(f.d.x, f.d.y, f.d.z).normalize();
-    for (const b of creatures) {
-      const center = b.hitCenter();
-      const toB = center.clone().sub(o);
-      const closest = o.clone().addScaledVector(d, toB.dot(d));
-      if (closest.distanceTo(center) < b.hitRadius && now - (lastHit.get(b) || 0) > 600) {
-        lastHit.set(b, now);
-        touch(closest);
+    for (const c of creatures) {
+      const z = c.hitZone();
+      const { dist, point } = rayToSegment(o, d, z.a, z.b);
+      if (dist < z.r && now - (lastHit.get(c) || 0) > 600) {
+        lastHit.set(c, now);
+        hit(c, point);
       }
     }
   }
@@ -241,6 +263,19 @@ const net = connect({
   },
 });
 sendInfo = () => net.send(displayInfo());
+
+// Share touch zones with the tracker so it can draw them over the webcam view.
+const v3 = (v) => ({ x: v.x, y: v.y, z: v.z });
+setInterval(() => {
+  const now = performance.now();
+  net.send({
+    type: 'zones',
+    list: creatures.map((c) => {
+      const z = c.hitZone();
+      return { a: v3(z.a), b: v3(z.b), r: z.r, hit: now - (lastHit.get(c) || 0) < 500 };
+    }),
+  });
+}, 200);
 window.addEventListener('resize', () => sendInfo());
 
 // ---- Loop ----------------------------------------------------------------

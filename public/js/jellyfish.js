@@ -76,7 +76,6 @@ export class Jellyfish {
     this.hue = hue;
     this.seed = seed;
     this.home = home.clone();
-    this.hitRadius = 1.1 * scale; // bell + top of the tentacles
     this.object = new THREE.Group();
     this.object.scale.setScalar(scale);
     this.object.position.copy(home);
@@ -123,9 +122,24 @@ export class Jellyfish {
     this.kickVel = new THREE.Vector3();
   }
 
-  /** Middle of the bell, used for touch hit-testing. */
+  /** Middle of the bell. */
   hitCenter() {
     return this.object.position.clone().add(new THREE.Vector3(0, 0.3 * this.object.scale.y, 0));
+  }
+
+  /**
+   * Touch zone: a vertical capsule from just above the bell down through the
+   * tentacles (segment a -> b, radius r), so poking the top, the bell or the
+   * tentacles all count.
+   */
+  hitZone() {
+    const s = this.object.scale.y;
+    const p = this.object.position;
+    return {
+      a: p.clone().add(new THREE.Vector3(0, 0.95 * s, 0)),
+      b: p.clone().add(new THREE.Vector3(0, -1.1 * s, 0)),
+      r: 0.95 * s,
+    };
   }
 
   /** Touched at `point`: hard contraction, flash, and a jolt away from the finger. */

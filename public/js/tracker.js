@@ -24,6 +24,7 @@ let display = null;
 let busy = false;
 let lastMarkers = [];
 let fingersOut = [];
+let zones = []; // creature touch zones from the phone: { a, b, r, hit } in world units
 
 const PALM = [0, 5, 9, 13, 17];
 const TIP = 8;
@@ -53,6 +54,7 @@ const net = connect({
       $('phone').textContent = `phone ${msg.w}×${msg.h}`;
     }
     if (msg.type === 'calib-ack') ackWaiters.get(msg.i)?.();
+    if (msg.type === 'zones') zones = msg.list;
   },
 });
 
@@ -354,7 +356,14 @@ function processHands(res) {
         }
       }
     }
-    const raw = { x: lm[tip].x * W, y: lm[tip].y * H, ppm: imgSpread / worldSpread };
+    // MediaPipe's tip point sits a little inside the finger: push it out along
+    // the last finger bone so it lands on the actual end of the finger.
+    const ext = 0.4;
+    const raw = {
+      x: (lm[tip].x + (lm[tip].x - lm[tip - 1].x) * ext) * W,
+      y: (lm[tip].y + (lm[tip].y - lm[tip - 1].y) * ext) * H,
+      ppm: imgSpread / worldSpread,
+    };
     const prev = smooth[i];
     // Reset smoothing if the chosen fingertip jumped (switched finger).
     if (prev && Math.hypot(prev.x - raw.x, prev.y - raw.y) > 80) smooth[i] = null;
@@ -396,10 +405,20 @@ function draw() {
     corners.forEach((p, i) => (i ? octx.lineTo(p.x, p.y) : octx.moveTo(p.x, p.y)));
     octx.closePath();
     octx.stroke();
-    const c = worldToImage({ x: 0, y: 0, z: 0 });
-    octx.beginPath();
-    octx.arc(c.x, c.y, 6, 0, Math.PI * 2);
-    octx.stroke();
+    // Touch zones (capsules) of each creature, as the camera sees them.
+    const pxPerUnit = M.worldScale(display).u * mapScale();
+    octx.lineCap = 'round';
+    for (const z of zones) {
+      const a = worldToImage(z.a);
+      const b = worldToImage(z.b);
+      octx.strokeStyle = z.hit ? 'rgba(60, 255, 140, 0.45)' : 'rgba(80, 200, 255, 0.18)';
+      octx.lineWidth = 2 * z.r * pxPerUnit;
+      octx.beginPath();
+      octx.moveTo(a.x, a.y);
+      octx.lineTo(b.x, b.y);
+      octx.stroke();
+    }
+    octx.lineWidth = 2;
   }
 
   octx.fillStyle = '#ff0';
