@@ -189,10 +189,47 @@ class Cam {
     return this.W / 2 / Math.tan((35 * Math.PI) / 180);
   }
 
+  /** Overhead camera: looks down at the phone screen instead of at a reflection. */
+  get isTop() {
+    return this.calib?.mode === 'top';
+  }
+
+  /** Camera px per phone CSS px (at the hologram for side cameras, at the screen for overhead). */
+  pxPerCss() {
+    if (!this.isTop) return this.mapScale();
+    const a = M.applyH(this.calib.H, { x: 0, y: 0 });
+    const b = M.applyH(this.calib.H, { x: 20, y: 0 });
+    return Math.hypot(b.x - a.x, b.y - a.y) / 20;
+  }
+
   worldToImage(w) {
-    const { E1, E2 } = this.frame;
     const Q = M.worldToPhone(display, w);
+    if (this.isTop) return M.projectCam(this.calib.cam, M.phoneToCam(this.calib.cam, Q));
+    const { E1, E2 } = this.frame;
     return affine(this.calib.fwd)({ x: M.vec.dot(Q, E1), y: M.vec.dot(Q, E2) });
+  }
+
+  /**
+   * Overhead camera: where the fingertip's line of sight meets the screen (phone
+   * px), plus the camera's position. A finger at height h sits on the line from
+   * that screen point up to the camera, h / cameraHeight of the way along.
+   */
+  topRay(tip, withOffset = true) {
+    const S = M.applyH(this.calib.Hinv, tip);
+    if (withOffset) {
+      S.x += this.calib.off?.x || 0;
+      S.y += this.calib.off?.y || 0;
+    }
+    return { S, C: this.calib.C };
+  }
+
+  /** Overhead camera: fingertip world point, given its height above the screen (world y). */
+  topPointAt(tip, worldY, withOffset = true) {
+    const { S, C } = this.topRay(tip, withOffset);
+    const { u, originHeight } = M.worldScale(display);
+    const h = worldY * u + originHeight; // CSS px above the screen
+    const k = h / -C[2];
+    return M.phoneToWorld(display, [S.x + (C[0] - S.x) * k, S.y + (C[1] - S.y) * k, -h]);
   }
 
   /** Fingertip px -> point on the hologram's centre plane (world) for this camera. */
@@ -206,6 +243,14 @@ class Cam {
 
   /** Single-camera estimate: point (depth from hand size) + ray along the camera axis. */
   singleEstimate(h) {
+    if (this.isTop) {
+      // Overhead alone: we know the line of sight exactly, not the height.
+      const { S, C } = this.topRay(h);
+      const o = M.phoneToWorld(display, C);
+      const s = M.phoneToWorld(display, [S.x, S.y, 0]);
+      const d = M.vec.unit([s.x - o.x, s.y - o.y, s.z - o.z]);
+      return { p: this.topPointAt(h, 0), o, d: { x: d[0], y: d[1], z: d[2] }, depth: 0, near: true };
+    }
     const onPlane = this.tipToPlane(h);
     const n = this.toward;
     const { u } = M.worldScale(display);
@@ -276,18 +321,25 @@ class Cam {
     octx.lineWidth = 2;
     const c = this.calib;
     if (c && display) {
-      // Outline of the hologram view as this camera sees it.
-      const half = Math.tan(((M.HOLO_FOV / 2) * Math.PI) / 180) * M.HOLO_DIST;
-      const s = M.SIDES[c.side];
-      const corners = [[-half, -half], [half, -half], [half, half], [-half, half]]
-        .map(([a, y]) => this.worldToImage({ x: -s[1] * a, y, z: s[0] * a }));
+      // Outline: the phone screen (overhead) or the hologram view (side camera).
+      let corners;
+      if (this.isTop) {
+        const hw = display.w / 2;
+        const hh = display.h / 2;
+        corners = [[-hw, -hh], [hw, -hh], [hw, hh], [-hw, hh]].map(([x, y]) => M.applyH(c.H, { x, y }));
+      } else {
+        const half = Math.tan(((M.HOLO_FOV / 2) * Math.PI) / 180) * M.HOLO_DIST;
+        const s = M.SIDES[c.side];
+        corners = [[-half, -half], [half, -half], [half, half], [-half, half]]
+          .map(([a, y]) => this.worldToImage({ x: -s[1] * a, y, z: s[0] * a }));
+      }
       octx.strokeStyle = 'rgba(80, 200, 255, 0.8)';
       octx.beginPath();
       corners.forEach((p, i) => (i ? octx.lineTo(p.x, p.y) : octx.moveTo(p.x, p.y)));
       octx.closePath();
       octx.stroke();
       // Touch zones (capsules) of each creature.
-      const pxPerUnit = M.worldScale(display).u * this.mapScale();
+      const pxPerUnit = M.worldScale(display).u * this.pxPerCss();
       octx.lineCap = 'round';
       for (const z of zones) {
         const a = this.worldToImage(z.a);
@@ -329,7 +381,7 @@ class Cam {
     }
 
     this.tag.textContent = c
-      ? `${this.label} · ${c.side} face · ${c.found}/9 dots · ${c.rms.toFixed(1)} px`
+      ? `${this.label} · ${this.isTop ? 'overhead' : `${c.side} face`} · ${c.found} dots · ${c.rms.toFixed(1)} px`
       : `${this.label} · not calibrated`;
   }
 }
@@ -468,19 +520,31 @@ async function calibrate() {
         });
       }
     }
+    // Decide each camera's mode. A side camera sees only the reflection in the
+    // face pointing at it (one view lights up); an overhead camera sees the
+    // screen itself, so the dots in all four views light up.
     const plan = cams.map((c, k) => {
-      const best = probes[k].sort((a, b) => b.energy - a.energy)[0];
-      if (!best.blob) return null;
-      const b = best.blob.box;
-      const pad = Math.max(b.x1 - b.x0, b.y1 - b.y0) * 0.6 + 10;
+      const ps = probes[k].filter((p) => p.blob).sort((a, b) => b.energy - a.energy);
+      if (!ps.length) return null;
+      const strong = ps.filter((p) => p.energy > ps[0].energy * 0.3);
+      const top = strong.length >= 3;
+      const boxes = (top ? strong : [ps[0]]).map((p) => p.blob.box);
+      const b = {
+        x0: Math.min(...boxes.map((q) => q.x0)), y0: Math.min(...boxes.map((q) => q.y0)),
+        x1: Math.max(...boxes.map((q) => q.x1)), y1: Math.max(...boxes.map((q) => q.y1)),
+      };
+      const one = ps[0].blob.box;
+      const pad = top ? Math.max(b.x1 - b.x0, b.y1 - b.y0) * 0.8 : Math.max(b.x1 - b.x0, b.y1 - b.y0) * 0.6 + 10;
       return {
         cam: c,
-        side: best.side,
+        top,
+        side: top ? null : ps[0].side,
+        group: top ? 'overhead' : ps[0].side,
         roi: {
           x0: Math.max(0, Math.floor(b.x0 - pad)), y0: Math.max(0, Math.floor(b.y0 - pad)),
           x1: Math.min(c.W, Math.ceil(b.x1 + pad)), y1: Math.min(c.H, Math.ceil(b.y1 + pad)),
         },
-        blobR: Math.max(6, Math.round((b.x1 - b.x0) * 0.25)),
+        blobR: Math.max(6, Math.round((one.x1 - one.x0) * 0.25)),
         img: [],
         plane: [],
       };
@@ -491,18 +555,35 @@ async function calibrate() {
     const active = plan.filter(Boolean);
     if (!active.length) throw new Error('No camera could see the hologram. Make sure a camera can see the pyramid and the room is not too bright.');
 
-    // 2. Pick the dot colour that stands out most for each face's camera(s):
-    //    flash each candidate, score signal-to-noise inside the hologram area, and
-    //    remember each camera's actual colour response for the matched filter.
-    const sides = [...new Set(active.map((p) => p.side))];
+    // Where dots go for each group: side cameras get a 3x3 grid inside their face's
+    // view; overhead cameras get 8 dots spread over the whole screen (away from the
+    // pyramid tip in the middle), which pins down the screen map precisely.
+    const short = Math.min(display.w, display.h);
+    const layout = (group) => {
+      if (group === 'overhead') {
+        const pts = [];
+        for (const gy of [-0.42, 0, 0.42]) for (const gx of [-0.38, 0, 0.38]) if (gx || gy) pts.push({ x: gx * display.w, y: gy * display.h });
+        return { pts, r: short * 0.035, test: { x: 0.3 * display.w, y: 0.35 * display.h }, testR: short * 0.06 };
+      }
+      const c = M.viewCenter(display, group);
+      const pts = [];
+      for (const gy of [-0.33, 0, 0.33]) for (const gx of [-0.33, 0, 0.33]) pts.push({ x: c.x + gx * viewPx, y: c.y + gy * viewPx });
+      return { pts, r: viewPx * 0.08, test: c, testR: viewPx * 0.15 };
+    };
+    const planeOf = (p, pt) => (p.top ? { x: pt.x, y: pt.y } : M.planeCoords({ kind: 'reflect', side: p.side }, pt));
+
+    // 2. Pick the dot colour that stands out most for each group of cameras:
+    //    flash each candidate, score signal-to-noise, and remember each camera's
+    //    actual colour response for the matched filter.
+    const groups = [...new Set(active.map((p) => p.group))];
     const colourFor = {};
-    for (const side of sides) {
-      const group = active.filter((p) => p.side === side);
-      const c = M.viewCenter(display, side);
+    for (const gname of groups) {
+      const group = active.filter((p) => p.group === gname);
+      const L = layout(gname);
       let best = null;
       for (const colour of COLOURS) {
-        setStatus(`Choosing the best calibration colour for the ${side} face… (${colour.name})`);
-        const ms = await measure(group.map((p) => p.cam), [c], viewPx * 0.15, colour);
+        setStatus(`Choosing the best calibration colour (${gname === 'overhead' ? 'overhead camera' : `${gname} face`})… ${colour.name}`);
+        const ms = await measure(group.map((p) => p.cam), [L.test], L.testR, colour);
         const scores = group.map((p, g) => {
           const blob = p.cam.findBlob(ms[g].diff, p.roi, p.blobR * 2);
           if (!blob) return { snr: 0 };
@@ -511,29 +592,26 @@ async function calibrate() {
         const worst = Math.min(...scores.map((s) => s.snr)); // must work for every camera in the group
         if (!best || worst > best.snr) best = { colour, snr: worst, weights: scores.map((s) => s.w) };
       }
-      colourFor[side] = best;
+      colourFor[gname] = best;
       group.forEach((p, g) => {
         p.colour = best.colour.name;
         p.weights = best.weights[g];
       });
     }
 
-    // 3. Individual markers (3x3 grid) in each camera's view, in the chosen colour.
-    //    Cameras facing the same face share the flashes.
-    for (const side of sides) {
-      const group = active.filter((p) => p.side === side);
-      const { colour } = colourFor[side];
-      const c = M.viewCenter(display, side);
-      const grid = [];
-      for (const gy of [-0.33, 0, 0.33]) for (const gx of [-0.33, 0, 0.33]) grid.push({ x: c.x + gx * viewPx, y: c.y + gy * viewPx });
-      for (let k = 0; k < grid.length; k++) {
-        setStatus(`Calibrating ${side} face ${k + 1}/${grid.length} (${colour.name} dots)… keep still`);
-        const ms = await measure(group.map((p) => p.cam), [grid[k]], viewPx * 0.08, colour, group.map((p) => p.weights));
+    // 3. Individual dots, one at a time, in the chosen colour.
+    for (const gname of groups) {
+      const group = active.filter((p) => p.group === gname);
+      const { colour } = colourFor[gname];
+      const L = layout(gname);
+      for (let k = 0; k < L.pts.length; k++) {
+        setStatus(`Calibrating ${gname === 'overhead' ? 'overhead camera' : `${gname} face`} ${k + 1}/${L.pts.length} (${colour.name} dots)… keep still`);
+        const ms = await measure(group.map((p) => p.cam), [L.pts[k]], L.r, colour, group.map((p) => p.weights));
         group.forEach((p, g) => {
           const blob = p.cam.findBlob(ms[g].diff, p.roi, p.blobR);
           if (!blob) return;
           p.img.push({ x: blob.x, y: blob.y });
-          p.plane.push(M.planeCoords({ kind: 'reflect', side }, grid[k]));
+          p.plane.push(planeOf(p, L.pts[k]));
         });
       }
     }
@@ -541,8 +619,28 @@ async function calibrate() {
     // 4. Fit each camera.
     for (const p of active) {
       p.cam.markers = p.img;
+      const total = layout(p.group).pts.length;
       if (p.img.length < 6) {
-        report.push(`${p.cam.label}: only found ${p.img.length}/9 dots`);
+        report.push(`${p.cam.label}: only found ${p.img.length}/${total} dots`);
+        continue;
+      }
+      if (p.top) {
+        // Screen plane <-> image homography, and the camera's position above the screen.
+        const H = M.homography(p.plane, p.img);
+        const Hinv = M.homography(p.img, p.plane);
+        const err = Math.sqrt(p.plane.reduce((s, q, i) => {
+          const r = M.applyH(H, q);
+          return s + (r.x - p.img[i].x) ** 2 + (r.y - p.img[i].y) ** 2;
+        }, 0) / p.img.length);
+        const cam = M.solveCamera(H, p.cam.W, p.cam.H, { kind: 'direct' });
+        const C = M.camToPhone(cam, [0, 0, 0]);
+        if (!(C[2] < 0)) {
+          report.push(`${p.cam.label}: couldn't work out the overhead camera's position`);
+          continue;
+        }
+        p.cam.calib = { mode: 'top', H, Hinv, cam, C, kc: 1, rms: err, found: p.img.length, colour: p.colour };
+        p.cam.save();
+        report.push(`${p.cam.label}: overhead, ${p.colour} dots, ${err.toFixed(1)} px, ${(-C[2] / 63).toFixed(0)} cm above`);
         continue;
       }
       const inv = M.fitAffine(p.img, p.plane);
@@ -551,7 +649,7 @@ async function calibrate() {
         const r = fwd(q);
         return s + (r.x - p.img[i].x) ** 2 + (r.y - p.img[i].y) ** 2;
       }, 0) / p.img.length);
-      p.cam.calib = { side: p.side, inv: inv.params, fwd: fwd.params, kc: 1, rms: err, found: p.img.length, colour: p.colour };
+      p.cam.calib = { mode: 'side', side: p.side, inv: inv.params, fwd: fwd.params, kc: 1, rms: err, found: p.img.length, colour: p.colour };
       p.cam.save();
       report.push(`${p.cam.label}: ${p.side} face, ${p.colour} dots, ${err.toFixed(1)} px`);
     }
@@ -568,8 +666,8 @@ async function calibrate() {
 
 /** World direction from the hologram toward the person watching (relative to camera 1). */
 function viewerDir() {
-  const primary = cams.find((c) => c.calib);
-  const s = M.SIDES[primary.calib.side];
+  const primary = cams.find((c) => c.calib && !c.isTop);
+  const s = M.SIDES[primary ? primary.calib.side : 'bottom'];
   const v = {
     same: [s[0], s[1]],
     opposite: [-s[0], -s[1]],
@@ -626,6 +724,22 @@ async function fingerCalibrate() {
         report.push(`${c.label}: didn't see your hand`);
         return;
       }
+      if (c.isTop) {
+        // Overhead: offset on the screen plane between where the dot is and where
+        // the fingertip comes out (using the dot's known height for parallax).
+        let ox = 0;
+        let oy = 0;
+        for (const s of ss) {
+          const want = M.worldToPhone(display, s.T);
+          const got = M.worldToPhone(display, c.topPointAt(s.tip, s.T.y, false));
+          ox += (want[0] - got[0]) / ss.length;
+          oy += (want[1] - got[1]) / ss.length;
+        }
+        c.calib.off = { x: ox, y: oy };
+        c.save();
+        report.push(`${c.label}: offset ${(Math.hypot(ox, oy) * c.pxPerCss()).toFixed(0)} px`);
+        return;
+      }
       // 1. Position offset on the hologram plane (where you touch vs where the dot is).
       const { E1, E2 } = c.frame;
       const inv = affine(c.calib.inv);
@@ -666,6 +780,22 @@ async function fingerCalibrate() {
  * fingertip; heights from both cameras are averaged.
  */
 function fuse(a, b) {
+  // Side camera + overhead camera: the side camera gives the height, the overhead
+  // camera gives the position over the screen (corrected for that height).
+  if (a.cam.isTop !== b.cam.isTop) {
+    const side = a.cam.isTop ? b : a;
+    const top = a.cam.isTop ? a : b;
+    const y = side.cam.tipToPlane(side.hand).y;
+    const p = top.cam.topPointAt(top.hand, y);
+    // Sanity check: the side camera also measures one horizontal direction.
+    const P1 = side.cam.tipToPlane(side.hand);
+    const n = side.cam.toward;
+    const across = { x: -n.z, z: n.x };
+    const gap = Math.abs((p.x - P1.x) * across.x + (p.z - P1.z) * across.z);
+    if (gap > 2) return null; // different fingers
+    return { p, gap };
+  }
+  if (a.cam.isTop && b.cam.isTop) return null;
   const P1 = a.cam.tipToPlane(a.hand);
   const P2 = b.cam.tipToPlane(b.hand);
   const n1 = a.cam.toward;
