@@ -181,20 +181,29 @@ function updateFingers() {
     if (c.visible) c.position.lerp(new THREE.Vector3(f.p.x, f.p.y, f.p.z), 0.5);
   });
   const now = performance.now();
-  for (const f of fingers) {
-    if (!f.near) continue;
-    const o = new THREE.Vector3(f.o.x, f.o.y, f.o.z);
-    const d = new THREE.Vector3(f.d.x, f.d.y, f.d.z).normalize();
-    for (const c of creatures) {
-      const z = c.hitZone();
+  for (const c of creatures) {
+    const z = c.hitZone();
+    let inside = null;
+    for (const f of fingers) {
+      if (!f.near) continue;
+      const o = new THREE.Vector3(f.o.x, f.o.y, f.o.z);
+      const d = new THREE.Vector3(f.d.x, f.d.y, f.d.z).normalize();
       const { dist, point } = rayToSegment(o, d, z.a, z.b);
-      if (dist < z.r && now - (lastHit.get(c) || 0) > 600) {
-        lastHit.set(c, now);
-        hit(c, point);
-      }
+      if (dist < z.r) inside = point;
+    }
+    // Require the finger to stay inside briefly, so one jittery frame isn't a touch.
+    if (!inside) {
+      insideSince.delete(c);
+      continue;
+    }
+    if (!insideSince.has(c)) insideSince.set(c, now);
+    if (now - insideSince.get(c) >= 80 && now - (lastHit.get(c) || 0) > 600) {
+      lastHit.set(c, now);
+      hit(c, inside);
     }
   }
 }
+const insideSince = new Map(); // creature -> time the finger entered its zone
 
 // ---- Calibration mode (driven by the laptop tracker) ---------------------
 const calibEl = document.getElementById('calib');

@@ -329,14 +329,12 @@ function fingerToWorld(tip, ppm) {
   const depth = sideViewer ? 0 : (D0 - D) / u;
   const p = { x: onPlane.x + n.x * depth, y: onPlane.y, z: onPlane.z + n.z * depth };
 
-  // Hit-test from the VIEWER's point of view: each pyramid face shows a flat image,
-  // so what matters is the finger's left/right + height as the viewer sees it.
-  // The ray runs along the viewer's line of sight; `viewerDepth` is how far the
-  // finger is in front of/behind the hologram's centre plane for that viewer.
-  const v = viewerDir();
-  const o = { x: p.x + v.x * 20, y: p.y, z: p.z + v.z * 20 };
-  const viewerDepth = p.x * v.x + p.z * v.z;
-  return { p, o, d: { x: -v.x, y: 0, z: -v.z }, depth, viewerDepth };
+  // Hit-test along the CAMERA's line of sight: that's the one direction we can't
+  // measure well, so the phone compares the finger and the jellyfish only in the
+  // two directions the camera sees accurately (across its view, and height).
+  // For a side viewer those are "in front of/behind the jellyfish" and height.
+  const o = { x: p.x + n.x * 20, y: p.y, z: p.z + n.z * 20 };
+  return { p, o, d: { x: -n.x, y: 0, z: -n.z }, depth, viewerDepth: depth, sideViewer };
 }
 
 /** World direction from the hologram centre toward the person watching. */
@@ -428,7 +426,8 @@ function processHands(res) {
   const gate = Number($('gate').value);
   fingersOut = lastHands.map((h) => {
     const f = fingerToWorld(h, h.ppm);
-    return { ...f, near: Math.abs(f.viewerDepth) < gate };
+    // The hand-size depth gate only applies when depth is estimated at all.
+    return { ...f, near: f.sideViewer || Math.abs(f.depth) < gate };
   });
   net.send({ type: 'fingers', list: fingersOut.map(({ p, o, d, near }) => ({ p, o, d, near })) });
 }

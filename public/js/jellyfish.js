@@ -135,10 +135,11 @@ export class Jellyfish {
   hitZone() {
     const s = this.object.scale.y;
     const p = this.object.position;
+    // Bell top is ~0.85 above the rim; a + r lands just above it.
     return {
-      a: p.clone().add(new THREE.Vector3(0, 0.95 * s, 0)),
-      b: p.clone().add(new THREE.Vector3(0, -1.1 * s, 0)),
-      r: 0.95 * s,
+      a: p.clone().add(new THREE.Vector3(0, 0.5 * s, 0)),
+      b: p.clone().add(new THREE.Vector3(0, -0.9 * s, 0)),
+      r: 0.65 * s,
     };
   }
 
