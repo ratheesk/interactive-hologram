@@ -1,6 +1,11 @@
 import * as THREE from 'three';
 import { getGlowTexture } from './butterfly.js';
 
+// Each view shows about ±1.73 world units at the centre plane (less toward the
+// camera, due to perspective), so particles fade out from 1.15 to 1.45.
+const EDGE = 1.45;
+const EDGE_FADE = 0.3;
+
 /**
  * Pool of glowing points for the sparkle bursts spawned on touch.
  * Fading is done by darkening vertex colours (additive blending => black = invisible).
@@ -47,7 +52,7 @@ export class Particles {
     const v = new THREE.Vector3();
     const c = new THREE.Color();
     for (let k = 0; k < n; k++) {
-      v.randomDirection().multiplyScalar(0.6 + Math.random() * 1.6);
+      v.randomDirection().multiplyScalar(0.4 + Math.random() * 1.0);
       c.setHSL((hue + (Math.random() - 0.5) * 40) / 360, 1, 0.5 + Math.random() * 0.3);
       this.spawn(point, v, c, 0.8 + Math.random() * 0.9);
     }
@@ -63,14 +68,18 @@ export class Particles {
       this.life[i] -= dt;
       const j = i * 3;
       this.vel[j] *= drag;
-      this.vel[j + 1] = this.vel[j + 1] * drag + (this.maxLife[i] > 3 ? 0.25 * (1 - drag) : 0);
+      this.vel[j + 1] *= drag;
       this.vel[j + 2] *= drag;
       this.pos[j] += this.vel[j] * dt;
       this.pos[j + 1] += this.vel[j + 1] * dt;
       this.pos[j + 2] += this.vel[j + 2] * dt;
       // Fade in quickly, fade out over the remaining life.
       const t = this.life[i] / this.maxLife[i];
-      const a = Math.min(1, (1 - t) * 8) * Math.min(1, t * 2.5);
+      // Also fade out near the edge of the visible volume, so sparkles never
+      // get visibly cut off by the edge of a pyramid view.
+      const reach = Math.max(Math.abs(this.pos[j]), Math.abs(this.pos[j + 1]), Math.abs(this.pos[j + 2]));
+      const edge = Math.min(1, Math.max(0, (EDGE - reach) / EDGE_FADE));
+      const a = Math.min(1, (1 - t) * 8) * Math.min(1, t * 2.5) * edge;
       const b = this.base[i];
       this.col[j] = b.r * a;
       this.col[j + 1] = b.g * a;
