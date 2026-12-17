@@ -725,6 +725,19 @@ async function fingerCalibrate() {
       });
     }
 
+    // With two cameras, only trust targets that BOTH cameras saw: a target seen by
+    // one camera alone can't be checked and could save a bad correction.
+    if (ready.length >= 2) {
+      const both = targets.filter((w) => samples.every((s) => s[w]));
+      if (both.length < 2) {
+        const missing = ready.filter((c, k) => Object.keys(samples[k]).length < targets.length).map((c) => c.label);
+        throw new Error(`Both cameras need to see your hand at each target, but ${missing.join(' and ')} `
+          + `missed most of them (only ${both.length}/${targets.length} seen by both). Nothing was changed. `
+          + 'Reach in so your hand is visible to both cameras (watch the white hand skeleton on each view), then try again.');
+      }
+      for (const s of samples) for (const w of Object.keys(s)) if (!both.includes(w)) delete s[w];
+    }
+
     // 1. Per-camera corrections (also used when only one camera sees the hand).
     const report = [];
     ready.forEach((c, k) => {
