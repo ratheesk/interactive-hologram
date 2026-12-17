@@ -684,12 +684,16 @@ async function fingerCalibrate() {
   if (!ready.length) return setStatus('Run the hologram calibration first.', 'err');
   busy = true;
   $('finger').disabled = true;
+  // Points on the inner calibration pyramid (shaped like the real one): its four
+  // top corners as the viewer sees them, then the centre of its top.
   const LABEL = {
-    top: 'the TOP of', left: 'the LEFT side of', right: 'the RIGHT side of',
-    front: 'the FRONT (your side) of', back: 'the BACK (far side) of',
+    'front-left': 'the FRONT-LEFT corner (nearest you, left)',
+    'front-right': 'the FRONT-RIGHT corner (nearest you, right)',
+    'back-right': 'the BACK-RIGHT corner (far side, right)',
+    'back-left': 'the BACK-LEFT corner (far side, left)',
+    top: 'the CENTRE of the top',
   };
-  // With two cameras we can correct the 3D fingertip, so cover all directions.
-  const targets = ready.length >= 2 ? ['top', 'left', 'right', 'front', 'back'] : ['top', 'left', 'right'];
+  const targets = Object.keys(LABEL);
   try {
     const v = viewerDir();
     const samples = ready.map(() => ({})); // per camera: where -> { T, tip, ppm }
@@ -702,10 +706,10 @@ async function fingerCalibrate() {
       net.send({ type: 'calib-target', on: true, where, viewer: { x: v.x, z: v.z } });
       T[where] = await posMsg;
       for (let s = 3; s > 0; s--) {
-        setStatus(`Touch the TIP of the glowing pyramid on ${LABEL[where]} the jellyfish (${n + 1}/${targets.length})… ${s}`);
+        setStatus(`Touch the flashing point: ${LABEL[where]} of the glowing pyramid (${n + 1}/${targets.length})… ${s}`);
         await sleep(1000);
       }
-      setStatus(`Hold still on the pyramid tip (${n + 1}/${targets.length})…`);
+      setStatus(`Hold still on ${LABEL[where]} (${n + 1}/${targets.length})…`);
       const got = ready.map(() => ({ xs: [], ys: [], ps: [] }));
       const t0 = performance.now();
       while (performance.now() - t0 < 1800) {

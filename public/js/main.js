@@ -215,24 +215,42 @@ const insideSince = new Map(); // creature -> time the finger entered its zone
 
 // ---- Calibration mode (driven by the laptop tracker) ---------------------
 const calibEl = document.getElementById('calib');
-// Finger-calibration target: a small upside-down glowing pyramid whose TIP is the
-// exact point to touch. Its edges and slow spin (around the tip, so the tip never
-// moves) show where it is in depth from every side, unlike a flat dot.
+// Finger-calibration target: one virtual pyramid shaped and oriented exactly like
+// the physical plastic pyramid (point down, square top, 45° sides parallel to the
+// real ones), but smaller so there's a gap between them. Its top corners sit just
+// inside the real pyramid's opening, where a fingertip can reach them, and line up
+// visually with the real edges. One point at a time lights up to be touched.
+const CAL_APEX_Y = 0; // world y of the inner pyramid's point
+const CAL_TOP_Y = 1.1; // world y of its square top
+const CAL_HALF = CAL_TOP_Y - CAL_APEX_Y; // 45° sides: half-width = height
 const target = new THREE.Group();
+const targetMark = new THREE.Group();
 {
-  const H = 0.45;
-  const pyr = new THREE.ConeGeometry(0.28, H, 4); // 4 sides = pyramid, apex at +H/2
-  pyr.rotateX(Math.PI); // point down
-  pyr.translate(0, H / 2, 0); // apex at the group's origin
-  target.add(new THREE.Mesh(pyr, new THREE.MeshBasicMaterial({
-    color: 0x66ddff, transparent: true, opacity: 0.22, depthWrite: false, blending: THREE.AdditiveBlending,
-  })));
-  target.add(new THREE.LineSegments(new THREE.EdgesGeometry(pyr), new THREE.LineBasicMaterial({ color: 0xffffff })));
-  const tip = new THREE.Sprite(new THREE.SpriteMaterial({
+  const c = (x, z) => new THREE.Vector3(x * CAL_HALF, CAL_TOP_Y, z * CAL_HALF);
+  const top = [c(-1, -1), c(1, -1), c(1, 1), c(-1, 1)];
+  const apex = new THREE.Vector3(0, CAL_APEX_Y, 0);
+  const pts = [];
+  for (let i = 0; i < 4; i++) pts.push(top[i], top[(i + 1) % 4], top[i], apex);
+  target.add(new THREE.LineSegments(
+    new THREE.BufferGeometry().setFromPoints(pts),
+    new THREE.LineBasicMaterial({ color: 0x66ddff, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending }),
+  ));
+  // Faint corner dots so all touch points are visible at once.
+  for (const p of top) {
+    const d = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: getGlowTexture(), color: 0x3388aa, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    }));
+    d.scale.setScalar(0.2);
+    d.position.copy(p);
+    target.add(d);
+  }
+  // The point to touch right now: bright pulsing spark.
+  const spark = new THREE.Sprite(new THREE.SpriteMaterial({
     map: getGlowTexture(), color: 0xffffff, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
   }));
-  tip.scale.setScalar(0.22); // bright spark at the tip = the exact point to touch
-  target.add(tip);
+  spark.scale.setScalar(0.35);
+  targetMark.add(spark);
+  target.add(targetMark);
 }
 target.visible = false;
 scene.add(target);
@@ -256,29 +274,26 @@ function calibMarker(msg) {
 }
 
 /**
- * Finger-calibration cube on the first jellyfish: on its top, or on its left /
- * right / front / back side as seen by the viewer. `viewer` is the world
- * direction {x, z} from the hologram toward the person watching. Replies with
- * the cube's world position.
+ * Finger calibration: show the inner pyramid and light up one point on it —
+ * a top corner (front-left, front-right, back-right, back-left, as the viewer
+ * sees them) or the centre of the top. `viewer` is the world direction {x, z}
+ * from the hologram toward the person watching. Replies with the point's
+ * world position. The jellyfish are hidden meanwhile.
  */
 let calibrating = false;
 function calibTarget(msg) {
   calibEl.hidden = true;
   calibrating = !!msg.on;
   target.visible = calibrating;
+  for (const c of creatures) c.object.visible = !calibrating;
   if (!calibrating) return;
-  const j = creatures[0];
-  const s = j.object.scale.y;
-  const pos = j.home.clone();
-  const toViewer = new THREE.Vector3(msg.viewer?.x ?? 0, 0, msg.viewer?.z ?? 1);
-  const right = new THREE.Vector3(toViewer.z, 0, -toViewer.x); // viewer's right
-  const side = { right: [right, 1], left: [right, -1], front: [toViewer, 1], back: [toViewer, -1] }[msg.where];
-  if (msg.where === 'top') pos.y += 0.9 * s;
-  else {
-    pos.y += 0.35 * s;
-    pos.addScaledVector(side[0], side[1] * 1.0 * s);
-  }
-  target.position.copy(pos);
+  const front = new THREE.Vector3(msg.viewer?.x ?? 0, 0, msg.viewer?.z ?? 1);
+  const right = new THREE.Vector3(front.z, 0, -front.x); // viewer's right
+  const pos = new THREE.Vector3(0, CAL_TOP_Y, 0);
+  const [fb, lr] = msg.where === 'top' ? [0, 0] : msg.where.split('-'); // e.g. 'front-left'
+  if (fb) pos.addScaledVector(front, (fb === 'front' ? 1 : -1) * CAL_HALF);
+  if (lr) pos.addScaledVector(right, (lr === 'right' ? 1 : -1) * CAL_HALF);
+  targetMark.position.copy(pos);
   net.send({ type: 'calib-target-pos', where: msg.where, pos: { x: pos.x, y: pos.y, z: pos.z } });
 }
 
@@ -320,6 +335,8 @@ const net = preview ? { send() {} } : connect({
   },
 });
 sendInfo = () => net.send(displayInfo());
+// `?preview&calib` shows the finger-calibration pyramid (for checking how it looks).
+if (preview && new URLSearchParams(location.search).has('calib')) calibTarget({ on: true, where: 'front-left' });
 
 // Share touch zones with the tracker so it can draw them over the webcam view.
 const v3 = (v) => ({ x: v.x, y: v.y, z: v.z });
@@ -341,9 +358,7 @@ function frame() {
   const dt = Math.min(clock.getDelta(), 0.05);
   for (const b of creatures) b.update(dt);
   updateFingers();
-  if (target.visible) {
-    target.rotation.y += dt * 0.8; // slow spin around the tip shows its depth
-  }
+  if (target.visible) targetMark.scale.setScalar(0.8 + 0.35 * Math.sin(clock.elapsedTime * 6));
   particles.update(dt);
   holo.render();
   requestAnimationFrame(frame);
