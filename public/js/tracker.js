@@ -563,7 +563,7 @@ async function recordDebug(seconds = 15) {
 // ---------------------------------------------------------------- main
 async function main() {
   setStatus('Starting webcam…');
-  const stream = await navigator.mediaDevices.getUserMedia({ video: { width: 1280, height: 720 }, audio: false });
+  const stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
   video.srcObject = stream;
   await video.play();
   overlay.width = video.videoWidth;
