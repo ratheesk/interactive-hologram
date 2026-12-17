@@ -186,6 +186,14 @@ function updateFingers() {
     let inside = null;
     for (const f of fingers) {
       if (!f.near) continue;
+      if (f.exact) {
+        // Two cameras: a real 3D fingertip, so test the point itself.
+        const p = new THREE.Vector3(f.p.x, f.p.y, f.p.z);
+        const onAxis = new THREE.Line3(z.a, z.b).closestPointToPoint(p, true, new THREE.Vector3());
+        if (onAxis.distanceTo(p) < z.r) inside = p;
+        continue;
+      }
+      // One camera: the fingertip is only known along a ray.
       const o = new THREE.Vector3(f.o.x, f.o.y, f.o.z);
       const d = new THREE.Vector3(f.d.x, f.d.y, f.d.z).normalize();
       const { dist, point } = rayToSegment(o, d, z.a, z.b);
@@ -224,6 +232,7 @@ function calibMarker(msg) {
     d.className = 'calib-dot';
     Object.assign(d.style, {
       left: `${cx + p.x - msg.r}px`, top: `${cy + p.y - msg.r}px`, width: `${2 * msg.r}px`, height: `${2 * msg.r}px`,
+      background: msg.color || '#fff', // the tracker picks the colour that stands out most
     });
     return d;
   }));
