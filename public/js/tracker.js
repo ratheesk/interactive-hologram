@@ -810,9 +810,11 @@ async function fingerCalibrate() {
           const mp = ps.reduce((s, x) => s + x, 0) / ps.length;
           const mt = ts.reduce((s, x) => s + x, 0) / ts.length;
           const vp = ps.reduce((s, x) => s + (x - mp) ** 2, 0) / ps.length;
+          const vt = ts.reduce((s, x) => s + (x - mt) ** 2, 0) / ts.length;
           let k = 1;
-          // Only fit a scale when the targets spread along this axis.
-          if (vp > 0.15) k = ps.reduce((s, x, i) => s + (x - mp) * (ts[i] - mt), 0) / ps.length / vp;
+          // Only fit a scale when the TARGETS spread along this axis (e.g. all the
+          // pyramid's top points share one height, so height gets an offset only).
+          if (vt > 0.15 && vp > 0.05) k = ps.reduce((s, x, i) => s + (x - mp) * (ts[i] - mt), 0) / ps.length / vp;
           k = Math.min(2, Math.max(0.5, k));
           fuseCorr[ax] = { k, b: mt - k * mp };
           err += pairs.reduce((s, q) => s + (k * q.p[ax] + fuseCorr[ax].b - q.T[ax]) ** 2, 0);
