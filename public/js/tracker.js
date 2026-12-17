@@ -703,8 +703,9 @@ async function fingerCalibrate() {
     left: 'the middle of the LEFT edge of the top',
     right: 'the middle of the RIGHT edge of the top',
     top: 'the CENTRE of the top',
-    apex: 'the BOTTOM POINT',
   };
+  // (No points deeper inside: a fingertip can only reach just inside the real
+  // pyramid's opening, so deeper targets can't actually be touched.)
   const targets = Object.keys(LABEL);
   try {
     const v = viewerDir();
@@ -777,6 +778,9 @@ async function fingerCalibrate() {
       }
       for (const s of samples) for (const w of Object.keys(s)) if (!both.includes(w)) delete s[w];
     }
+
+    // Keep the current corrections so a failed run can be undone.
+    const backup = ready.map((c) => JSON.stringify(c.calib));
 
     // 1. Per-camera corrections (also used when only one camera sees the hand).
     //    Side cameras first: their measured height is used for the overhead one.
@@ -871,7 +875,13 @@ async function fingerCalibrate() {
         localStorage.setItem('holo-fuse-corr', JSON.stringify(fuseCorr));
         report.push(`3D correction from ${pairs.length} targets, leftover error ${Math.sqrt(err / pairs.length).toFixed(2)} units`);
       } else {
-        report.push(`3D correction skipped (both cameras saw only ${pairs.length} targets)`);
+        // The two cameras' views of the finger didn't agree: don't keep anything.
+        ready.forEach((c, k) => {
+          c.calib = JSON.parse(backup[k]);
+          c.save();
+        });
+        throw new Error(`The two cameras didn't agree on your fingertip (${pairs.length}/${targets.length} points matched), `
+          + 'so nothing was changed. Keep one finger pointed and clearly visible to both cameras, then try again.');
       }
     }
     setStatus(`Finger calibrated — ${report.join(' · ')}. Try touching the jellyfish!`, 'ok');
