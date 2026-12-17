@@ -24,7 +24,8 @@ let display = null;
 let busy = false;
 let lastMarkers = [];
 let fingersOut = [];
-let zones = []; // creature touch zones from the phone: { a, b, r, hit } in world units
+let zones = [];
+let targetWaiter = null; // resolves with the phone's calibration-dot position // creature touch zones from the phone: { a, b, r, hit } in world units
 
 const PALM = [0, 5, 9, 13, 17];
 const TIP = 8;
@@ -55,6 +56,7 @@ const net = connect({
     }
     if (msg.type === 'calib-ack') ackWaiters.get(msg.i)?.();
     if (msg.type === 'zones') zones = msg.list;
+    if (msg.type === 'calib-target-pos') targetWaiter?.(msg.pos);
   },
 });
 
@@ -225,27 +227,63 @@ async function fingerCalibrate() {
   if (!calib) return setStatus('Run the hologram calibration first.', 'err');
   busy = true;
   $('finger').disabled = true;
-  net.send({ type: 'calib-target', on: true });
+  const median = (arr) => [...arr].sort((a, b) => a - b)[Math.floor(arr.length / 2)];
+  const LABEL = { top: 'the TOP of', left: 'the LEFT side of', right: 'the RIGHT side of' };
   try {
-    for (let s = 3; s > 0; s--) {
-      setStatus(`Put your index fingertip on the glowing dot in the hologram… ${s}`);
-      await sleep(1000);
-    }
-    setStatus('Hold still…');
+    const v = viewerDir();
     const samples = [];
-    const t0 = performance.now();
-    while (performance.now() - t0 < 2000) {
-      await nextFrame();
-      const h = lastHands[0];
-      if (h) samples.push(h.ppm);
+    for (const where of ['top', 'left', 'right']) {
+      const posMsg = new Promise((resolve, reject) => {
+        targetWaiter = resolve;
+        setTimeout(() => reject(new Error('Phone did not respond — reload the hologram page on the phone.')), 3000);
+      });
+      net.send({ type: 'calib-target', on: true, where, viewer: { x: v.x, z: v.z } });
+      const T = await posMsg;
+      for (let s = 3; s > 0; s--) {
+        setStatus(`Touch the glowing dot on ${LABEL[where]} the jellyfish (${samples.length + 1}/3)… ${s}`);
+        await sleep(1000);
+      }
+      setStatus(`Hold still on ${LABEL[where]} the jellyfish…`);
+      const xs = [];
+      const ys = [];
+      const ps = [];
+      const t0 = performance.now();
+      while (performance.now() - t0 < 1500) {
+        await nextFrame();
+        const h = lastHands[0];
+        if (!h) continue;
+        xs.push(h.x);
+        ys.push(h.y);
+        ps.push(h.ppm);
+      }
+      if (xs.length < 8) throw new Error('Could not see your hand clearly. Keep your whole hand in view and try again.');
+      samples.push({ T, tip: { x: median(xs), y: median(ys) }, ppm: median(ps) });
     }
-    if (samples.length < 10) throw new Error('Could not see your hand clearly. Try again.');
-    samples.sort((a, b) => a - b);
-    const ppm0 = samples[Math.floor(samples.length / 2)];
-    // At the target, the camera distance should equal D0 (from the calibration scale).
-    calib.kc = ppm0 / (mapScale() * M.CSS_PX_PER_METER);
+
+    // 1. Position offset on the hologram plane (where you touch vs where the dot is).
+    const { E1, E2 } = M.planeFrame({ kind: 'reflect', side: calib.side });
+    const inv = affine(calib.inv);
+    let ox = 0;
+    let oy = 0;
+    for (const s of samples) {
+      const Q = M.worldToPhone(display, s.T);
+      const pc = inv(s.tip);
+      ox += (M.vec.dot(Q, E1) - pc.x) / samples.length;
+      oy += (M.vec.dot(Q, E2) - pc.y) / samples.length;
+    }
+    // 2. Hand-size scale, so the dots' distance from the camera comes out right.
+    const { u } = M.worldScale(display);
+    const s0 = M.SIDES[calib.side];
+    const D0 = focal() / mapScale();
+    const kcs = samples.map((s) => {
+      const depth = s.T.x * s0[0] + s.T.z * s0[1]; // toward the camera, world units
+      return ((D0 - depth * u) * s.ppm) / (focal() * M.CSS_PX_PER_METER);
+    });
+    calib.kc = median(kcs);
+    calib.off = { x: ox, y: oy };
     localStorage.setItem(STORE, JSON.stringify(calib));
-    setStatus(`Finger calibrated (${samples.length} samples). Try touching the butterfly!`, 'ok');
+    const offPx = Math.hypot(ox, oy) * mapScale();
+    setStatus(`Finger calibrated (offset ${offPx.toFixed(0)} px). Try touching the jellyfish!`, 'ok');
   } catch (e) {
     setStatus(e.message, 'err');
   } finally {
@@ -273,6 +311,8 @@ function fingerToWorld(tip, ppm) {
   const mode = { kind: 'reflect', side: calib.side };
   const { E1, E2 } = M.planeFrame(mode);
   const pc = affine(calib.inv)(tip);
+  pc.x += calib.off?.x || 0;
+  pc.y += calib.off?.y || 0;
   const Q = M.vec.add(M.vec.scale(E1, pc.x), M.vec.scale(E2, pc.y));
   const onPlane = M.phoneToWorld(display, Q);
   const { u } = M.worldScale(display);
@@ -280,7 +320,12 @@ function fingerToWorld(tip, ppm) {
   const n = { x: s[0], y: 0, z: s[1] }; // toward the camera
   const D0 = focal() / mapScale(); // camera distance to the hologram, CSS px
   const D = (calib.kc * focal() * M.CSS_PX_PER_METER) / ppm;
-  const depth = (D0 - D) / u; // world units toward the camera
+  // Distance toward the camera (world units), estimated from hand size: only good to
+  // ~±1-2 cm, while the whole hologram is ~2 cm. A side viewer sees this axis as
+  // left/right, so for them we don't use it: the jellyfish sits at the centre, and
+  // touches are judged by height plus the camera's accurate axis.
+  const sideViewer = ['left', 'right'].includes($('viewer').value);
+  const depth = sideViewer ? 0 : (D0 - D) / u;
   const p = { x: onPlane.x + n.x * depth, y: onPlane.y, z: onPlane.z + n.z * depth };
 
   // Hit-test from the VIEWER's point of view: each pyramid face shows a flat image,

@@ -50,7 +50,7 @@ function touch(p) {
 
 /** A creature was hit by a finger at `point`. */
 function hit(c, point) {
-  if (!c.object.visible) return;
+  if (calibrating) return; // don't react while the user is touching calibration dots
   particles.burst(point, c.hue);
   c.startle(point);
 }
@@ -222,15 +222,33 @@ function calibMarker(msg) {
   requestAnimationFrame(() => requestAnimationFrame(() => net.send({ type: 'calib-ack', i: msg.i })));
 }
 
-function calibTarget(on) {
+/**
+ * Finger-calibration dot on the first jellyfish: on its top, or on its left /
+ * right side as seen by the viewer. `viewer` is the world direction {x, z}
+ * from the hologram toward the person watching. Replies with the dot's world position.
+ */
+let calibrating = false;
+function calibTarget(msg) {
   calibEl.hidden = true;
-  target.visible = on;
-  for (const b of creatures) b.object.visible = !on;
+  calibrating = !!msg.on;
+  target.visible = calibrating;
+  if (!calibrating) return;
+  const j = creatures[0];
+  const s = j.object.scale.y;
+  const pos = j.home.clone();
+  const right = new THREE.Vector3(msg.viewer?.z ?? 1, 0, -(msg.viewer?.x ?? 0)); // viewer's right
+  if (msg.where === 'top') pos.y += 1.05 * s;
+  else {
+    pos.y += 0.35 * s;
+    pos.addScaledVector(right, (msg.where === 'right' ? 1 : -1) * 1.0 * s);
+  }
+  target.position.copy(pos);
+  net.send({ type: 'calib-target-pos', where: msg.where, pos: { x: pos.x, y: pos.y, z: pos.z } });
 }
 
 function calibEnd() {
   calibEl.hidden = true;
-  calibTarget(false);
+  calibTarget({ on: false });
 }
 
 // ---- Network: events from the laptop (control page / hand tracker) -------
@@ -252,7 +270,7 @@ const net = connect({
     if (msg.type === 'fingers') handleFingers(msg.list);
     if (msg.type === 'request-info') net.send(displayInfo());
     if (msg.type === 'calib-marker') calibMarker(msg);
-    if (msg.type === 'calib-target') calibTarget(msg.on);
+    if (msg.type === 'calib-target') calibTarget(msg);
     if (msg.type === 'calib-end') calibEnd();
     if (msg.type === 'count') {
       count = msg.count;
