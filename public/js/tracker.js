@@ -305,7 +305,13 @@ class Cam {
         ? { x: prev.x + (raw.x - prev.x) * 0.6, y: prev.y + (raw.y - prev.y) * 0.6, ppm: prev.ppm + (raw.ppm - prev.ppm) * 0.25 }
         : raw;
       this.smooth[i] = s;
-      return { ...s, lm, dist };
+      // All five fingertips (extended the same way), for matching the SAME finger
+      // across cameras.
+      const tips = {};
+      for (const k of TIPS) {
+        tips[k] = { x: (lm[k].x + (lm[k].x - lm[k - 1].x) * ext) * W, y: (lm[k].y + (lm[k].y - lm[k - 1].y) * ext) * H };
+      }
+      return { ...s, lm, dist, tips };
     });
     this.smooth.length = this.lastHands.length;
   }
@@ -710,7 +716,7 @@ async function fingerCalibrate() {
         await sleep(1000);
       }
       setStatus(`Hold still on ${LABEL[where]} (${n + 1}/${targets.length})…`);
-      const got = ready.map(() => ({ xs: [], ys: [], ps: [] }));
+      const got = ready.map(() => ({ xs: [], ys: [], ps: [], tips: Object.fromEntries(TIPS.map((t) => [t, { xs: [], ys: [] }])) }));
       const t0 = performance.now();
       while (performance.now() - t0 < 1800) {
         await ready[0].nextFrame();
@@ -720,7 +726,31 @@ async function fingerCalibrate() {
           got[k].xs.push(h.x);
           got[k].ys.push(h.y);
           got[k].ps.push(h.ppm);
+          for (const t of TIPS) {
+            got[k].tips[t].xs.push(h.tips[t].x);
+            got[k].tips[t].ys.push(h.tips[t].y);
+          }
         });
+      }
+      // Two cameras: use the same finger in both — the one whose views agree best.
+      if (ready.length >= 2 && got[0].xs.length >= 8 && got[1].xs.length >= 8) {
+        const med = (g, t) => ({ x: median(g.tips[t].xs), y: median(g.tips[t].ys) });
+        let bestT = null;
+        let bestGap = Infinity;
+        for (const t of TIPS) {
+          const f = fuse({ cam: ready[0], hand: med(got[0], t) }, { cam: ready[1], hand: med(got[1], t) });
+          const toTarget = f ? Math.hypot(f.p.x - T[where].x, f.p.y - T[where].y, f.p.z - T[where].z) : Infinity;
+          if (f && f.gap + 0.25 * toTarget < bestGap) {
+            bestGap = f.gap + 0.25 * toTarget;
+            bestT = t;
+          }
+        }
+        if (bestT !== null) {
+          for (const g of got.slice(0, 2)) {
+            g.xs = g.tips[bestT].xs;
+            g.ys = g.tips[bestT].ys;
+          }
+        }
       }
       ready.forEach((c, k) => {
         if (got[k].xs.length >= 8) {
@@ -872,6 +902,52 @@ function fuse(a, b) {
   return { p: { x: P1.x + s * n1.x, y: (P1.y + P2.y) / 2, z: P1.z + s * n1.z }, gap: Math.abs(P1.y - P2.y) };
 }
 
+/**
+ * Match the SAME finger in both cameras: for each of the five fingertips, fuse
+ * that finger's view from camera A with camera B, and keep the finger whose two
+ * views agree best (small gap) and is nearest the hologram. Picking "the tip
+ * closest to the hologram" separately per camera often chose different fingers.
+ */
+function fuseBest(a, b) {
+  let best = null;
+  for (const ha of a.cam.lastHands) {
+    for (const hb of b.cam.lastHands) {
+      for (const k of TIPS) {
+        const f = fuse({ cam: a.cam, hand: ha.tips[k] }, { cam: b.cam, hand: hb.tips[k] });
+        if (!f) continue;
+        const toHolo = Math.hypot(f.p.x, f.p.y - 0.3, f.p.z);
+        const score = f.gap + 0.25 * toHolo;
+        if (!best || score < best.score) best = { ...f, score, finger: k };
+      }
+    }
+  }
+  return best;
+}
+
+/**
+ * Smooth the fused 3D fingertip over time, ignoring one-frame spikes: a jump of
+ * more than 1.5 units is only accepted if it persists for 3 frames.
+ */
+let smooth3 = null;
+let spike = 0;
+function filter3(p) {
+  if (!p) {
+    smooth3 = null;
+    spike = 0;
+    return null;
+  }
+  if (!smooth3) {
+    smooth3 = { ...p };
+    return { ...smooth3 };
+  }
+  const jump = Math.hypot(p.x - smooth3.x, p.y - smooth3.y, p.z - smooth3.z);
+  if (jump > 1.5 && ++spike < 3) return { ...smooth3 };
+  spike = 0;
+  const a = jump > 1.5 ? 1 : 0.55;
+  for (const ax of ['x', 'y', 'z']) smooth3[ax] += (p[ax] - smooth3[ax]) * a;
+  return { ...smooth3 };
+}
+
 function track() {
   for (const c of cams) c.detect();
   fused = null;
@@ -880,10 +956,12 @@ function track() {
     return;
   }
   const seen = cams.filter((c) => c.calib).map((cam) => ({ cam, hand: cam.bestHand() })).filter((x) => x.hand);
-  if (seen.length >= 2) fused = fuse(seen[0], seen[1]);
+  if (seen.length >= 2) fused = fuseBest(seen[0], seen[1]);
   if (fused && fuseCorr) {
     for (const ax of ['x', 'y', 'z']) fused.p[ax] = fuseCorr[ax].k * fused.p[ax] + fuseCorr[ax].b;
   }
+  if (fused) fused.p = filter3(fused.p);
+  else filter3(null);
   if (fused) {
     fingersOut = [{ p: fused.p, exact: true, near: true }];
   } else if (seen.length) {
