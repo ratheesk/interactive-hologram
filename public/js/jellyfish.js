@@ -89,7 +89,7 @@ export class Jellyfish {
     this.inner = new THREE.Mesh(new THREE.LatheGeometry(bellProfile(0.38, 0.42), 32), bellMaterial(coreCol, 0.9));
     this.inner.position.y = 0.05;
     const halo = new THREE.Sprite(new THREE.SpriteMaterial({ ...additive, map: getGlowTexture(), color: col, opacity: 0.35 }));
-    halo.scale.setScalar(2.2);
+    halo.scale.setScalar(1.8);
     halo.position.y = 0.3;
     this.halo = halo;
     this.bell.add(this.outer, this.inner, halo);
@@ -102,14 +102,14 @@ export class Jellyfish {
     for (let i = 0; i < nT; i++) {
       const a = (i / nT) * Math.PI * 2;
       const s = strand(this.SEG, col, 0.09);
-      this.tentacles.push({ pts: s, angle: a, len: 1.25 + 0.3 * Math.sin(i * 2.3), phase: i * 1.7, rim: 0.74 });
+      this.tentacles.push({ pts: s, angle: a, len: 1.1 + 0.25 * Math.sin(i * 2.3), phase: i * 1.7, rim: 0.74 });
       this.object.add(s);
     }
     this.arms = [];
     for (let i = 0; i < 4; i++) {
       const a = (i / 4) * Math.PI * 2 + 0.4;
       const s = strand(this.SEG, coreCol, 0.18);
-      this.arms.push({ pts: s, angle: a, len: 1.1, phase: i * 2.1, rim: 0.12, arm: true });
+      this.arms.push({ pts: s, angle: a, len: 0.95, phase: i * 2.1, rim: 0.12, arm: true });
       this.object.add(s);
     }
 
@@ -150,7 +150,7 @@ export class Jellyfish {
     const away = this.object.position.clone().sub(point);
     away.y = 0;
     if (away.lengthSq() < 1e-4) away.set(Math.random() - 0.5, 0, Math.random() - 0.5);
-    this.kickVel.add(away.normalize().multiplyScalar(1.6)).add(new THREE.Vector3(0, 0.8, 0));
+    this.kickVel.add(away.normalize().multiplyScalar(1.6)).add(new THREE.Vector3(0, 0.35, 0));
   }
 
   update(dt) {

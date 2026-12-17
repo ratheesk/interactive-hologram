@@ -12,7 +12,7 @@ scene.add(particles.object);
 
 // ---- Jellyfish (hover at fixed spots so they're easy to touch) -----------
 const HUES = [190, 300, 160, 45];
-const HOME_Y = 0.45;
+const HOME_Y = 0.2;
 // [x, z] home positions and scale for 1..4 jellyfish
 const LAYOUTS = [
   { scale: 1, spots: [[0, 0]] },
@@ -259,7 +259,10 @@ function displayInfo() {
     size: holo.settings.size, gap: holo.settings.gap,
   };
 }
-const net = connect({
+// `?preview` = offline preview: never joins the network, so it can't answer
+// calibration or overwrite the real phone's screen info on the tracker.
+const preview = new URLSearchParams(location.search).has('preview');
+const net = preview ? { send() {} } : connect({
   role: 'display',
   onStatus: (ok) => {
     statusDot.classList.toggle('ok', ok);
