@@ -37,6 +37,8 @@ let targetWaiter = null; // resolves with the phone's calibration-dot position
 let cams = [];
 let fused = null; // latest fused 3D fingertip, or null
 let fingersOut = []; // what was last sent to the phone
+// Per-axis correction of the fused 3D fingertip, learned in finger calibration.
+let fuseCorr = JSON.parse(localStorage.getItem('holo-fuse-corr') || 'null');
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const median = (arr) => [...arr].sort((a, b) => a - b)[Math.floor(arr.length / 2)];
@@ -682,25 +684,31 @@ async function fingerCalibrate() {
   if (!ready.length) return setStatus('Run the hologram calibration first.', 'err');
   busy = true;
   $('finger').disabled = true;
-  const LABEL = { top: 'the TOP of', left: 'the LEFT side of', right: 'the RIGHT side of' };
+  const LABEL = {
+    top: 'the TOP of', left: 'the LEFT side of', right: 'the RIGHT side of',
+    front: 'the FRONT (your side) of', back: 'the BACK (far side) of',
+  };
+  // With two cameras we can correct the 3D fingertip, so cover all directions.
+  const targets = ready.length >= 2 ? ['top', 'left', 'right', 'front', 'back'] : ['top', 'left', 'right'];
   try {
     const v = viewerDir();
-    const samples = ready.map(() => []);
-    for (const [n, where] of ['top', 'left', 'right'].entries()) {
+    const samples = ready.map(() => ({})); // per camera: where -> { T, tip, ppm }
+    const T = {};
+    for (const [n, where] of targets.entries()) {
       const posMsg = new Promise((resolve, reject) => {
         targetWaiter = resolve;
         setTimeout(() => reject(new Error('Phone did not respond — reload the hologram page on the phone.')), 3000);
       });
       net.send({ type: 'calib-target', on: true, where, viewer: { x: v.x, z: v.z } });
-      const T = await posMsg;
+      T[where] = await posMsg;
       for (let s = 3; s > 0; s--) {
-        setStatus(`Touch the glowing dot on ${LABEL[where]} the jellyfish (${n + 1}/3)… ${s}`);
+        setStatus(`Touch the TIP of the glowing pyramid on ${LABEL[where]} the jellyfish (${n + 1}/${targets.length})… ${s}`);
         await sleep(1000);
       }
-      setStatus(`Hold still on ${LABEL[where]} the jellyfish…`);
+      setStatus(`Hold still on the pyramid tip (${n + 1}/${targets.length})…`);
       const got = ready.map(() => ({ xs: [], ys: [], ps: [] }));
       const t0 = performance.now();
-      while (performance.now() - t0 < 1500) {
+      while (performance.now() - t0 < 1800) {
         await ready[0].nextFrame();
         ready.forEach((c, k) => {
           const h = c.bestHand();
@@ -712,21 +720,22 @@ async function fingerCalibrate() {
       }
       ready.forEach((c, k) => {
         if (got[k].xs.length >= 8) {
-          samples[k].push({ T, tip: { x: median(got[k].xs), y: median(got[k].ys) }, ppm: median(got[k].ps) });
+          samples[k][where] = { T: T[where], tip: { x: median(got[k].xs), y: median(got[k].ys) }, ppm: median(got[k].ps) };
         }
       });
     }
 
+    // 1. Per-camera corrections (also used when only one camera sees the hand).
     const report = [];
     ready.forEach((c, k) => {
-      const ss = samples[k];
+      const ss = Object.values(samples[k]);
       if (!ss.length) {
         report.push(`${c.label}: didn't see your hand`);
         return;
       }
       if (c.isTop) {
-        // Overhead: offset on the screen plane between where the dot is and where
-        // the fingertip comes out (using the dot's known height for parallax).
+        // Overhead: offset on the screen plane between where the target is and where
+        // the fingertip comes out (using the target's known height for parallax).
         let ox = 0;
         let oy = 0;
         for (const s of ss) {
@@ -740,7 +749,7 @@ async function fingerCalibrate() {
         report.push(`${c.label}: offset ${(Math.hypot(ox, oy) * c.pxPerCss()).toFixed(0)} px`);
         return;
       }
-      // 1. Position offset on the hologram plane (where you touch vs where the dot is).
+      // Side camera: offset on the hologram plane (where you touch vs the target).
       const { E1, E2 } = c.frame;
       const inv = affine(c.calib.inv);
       let ox = 0;
@@ -751,7 +760,7 @@ async function fingerCalibrate() {
         ox += (M.vec.dot(Q, E1) - pc.x) / ss.length;
         oy += (M.vec.dot(Q, E2) - pc.y) / ss.length;
       }
-      // 2. Hand-size scale (single-camera fallback only).
+      // Hand-size scale (single-camera fallback only).
       const { u } = M.worldScale(display);
       const n = c.toward;
       const D0 = c.focal() / c.mapScale();
@@ -763,6 +772,40 @@ async function fingerCalibrate() {
       c.save();
       report.push(`${c.label}: offset ${(Math.hypot(ox, oy) * c.mapScale()).toFixed(0)} px`);
     });
+
+    // 2. Two cameras: fit a per-axis correction (scale + offset) of the fused 3D
+    //    fingertip, from every target both cameras saw.
+    if (ready.length >= 2) {
+      const pairs = [];
+      for (const where of targets) {
+        const a = samples[0][where];
+        const b = samples[1][where];
+        if (!a || !b) continue;
+        const f = fuse({ cam: ready[0], hand: a.tip }, { cam: ready[1], hand: b.tip });
+        if (f) pairs.push({ p: f.p, T: T[where] });
+      }
+      if (pairs.length >= 3) {
+        fuseCorr = {};
+        let err = 0;
+        for (const ax of ['x', 'y', 'z']) {
+          const ps = pairs.map((q) => q.p[ax]);
+          const ts = pairs.map((q) => q.T[ax]);
+          const mp = ps.reduce((s, x) => s + x, 0) / ps.length;
+          const mt = ts.reduce((s, x) => s + x, 0) / ts.length;
+          const vp = ps.reduce((s, x) => s + (x - mp) ** 2, 0) / ps.length;
+          let k = 1;
+          // Only fit a scale when the targets spread along this axis.
+          if (vp > 0.15) k = ps.reduce((s, x, i) => s + (x - mp) * (ts[i] - mt), 0) / ps.length / vp;
+          k = Math.min(2, Math.max(0.5, k));
+          fuseCorr[ax] = { k, b: mt - k * mp };
+          err += pairs.reduce((s, q) => s + (k * q.p[ax] + fuseCorr[ax].b - q.T[ax]) ** 2, 0);
+        }
+        localStorage.setItem('holo-fuse-corr', JSON.stringify(fuseCorr));
+        report.push(`3D correction from ${pairs.length} targets, leftover error ${Math.sqrt(err / pairs.length).toFixed(2)} units`);
+      } else {
+        report.push(`3D correction skipped (both cameras saw only ${pairs.length} targets)`);
+      }
+    }
     setStatus(`Finger calibrated — ${report.join(' · ')}. Try touching the jellyfish!`, 'ok');
   } catch (e) {
     setStatus(e.message, 'err');
@@ -819,6 +862,9 @@ function track() {
   }
   const seen = cams.filter((c) => c.calib).map((cam) => ({ cam, hand: cam.bestHand() })).filter((x) => x.hand);
   if (seen.length >= 2) fused = fuse(seen[0], seen[1]);
+  if (fused && fuseCorr) {
+    for (const ax of ['x', 'y', 'z']) fused.p[ax] = fuseCorr[ax].k * fused.p[ax] + fuseCorr[ax].b;
+  }
   if (fused) {
     fingersOut = [{ p: fused.p, exact: true, near: true }];
   } else if (seen.length) {

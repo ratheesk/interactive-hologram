@@ -215,10 +215,25 @@ const insideSince = new Map(); // creature -> time the finger entered its zone
 
 // ---- Calibration mode (driven by the laptop tracker) ---------------------
 const calibEl = document.getElementById('calib');
+// Finger-calibration target: a small upside-down glowing pyramid whose TIP is the
+// exact point to touch. Its edges and slow spin (around the tip, so the tip never
+// moves) show where it is in depth from every side, unlike a flat dot.
 const target = new THREE.Group();
-target.add(new THREE.Sprite(new THREE.SpriteMaterial({
-  map: getGlowTexture(), color: 0xffffff, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-})));
+{
+  const H = 0.45;
+  const pyr = new THREE.ConeGeometry(0.28, H, 4); // 4 sides = pyramid, apex at +H/2
+  pyr.rotateX(Math.PI); // point down
+  pyr.translate(0, H / 2, 0); // apex at the group's origin
+  target.add(new THREE.Mesh(pyr, new THREE.MeshBasicMaterial({
+    color: 0x66ddff, transparent: true, opacity: 0.22, depthWrite: false, blending: THREE.AdditiveBlending,
+  })));
+  target.add(new THREE.LineSegments(new THREE.EdgesGeometry(pyr), new THREE.LineBasicMaterial({ color: 0xffffff })));
+  const tip = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: getGlowTexture(), color: 0xffffff, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+  }));
+  tip.scale.setScalar(0.22); // bright spark at the tip = the exact point to touch
+  target.add(tip);
+}
 target.visible = false;
 scene.add(target);
 
@@ -241,9 +256,10 @@ function calibMarker(msg) {
 }
 
 /**
- * Finger-calibration dot on the first jellyfish: on its top, or on its left /
- * right side as seen by the viewer. `viewer` is the world direction {x, z}
- * from the hologram toward the person watching. Replies with the dot's world position.
+ * Finger-calibration cube on the first jellyfish: on its top, or on its left /
+ * right / front / back side as seen by the viewer. `viewer` is the world
+ * direction {x, z} from the hologram toward the person watching. Replies with
+ * the cube's world position.
  */
 let calibrating = false;
 function calibTarget(msg) {
@@ -254,11 +270,13 @@ function calibTarget(msg) {
   const j = creatures[0];
   const s = j.object.scale.y;
   const pos = j.home.clone();
-  const right = new THREE.Vector3(msg.viewer?.z ?? 1, 0, -(msg.viewer?.x ?? 0)); // viewer's right
-  if (msg.where === 'top') pos.y += 1.05 * s;
+  const toViewer = new THREE.Vector3(msg.viewer?.x ?? 0, 0, msg.viewer?.z ?? 1);
+  const right = new THREE.Vector3(toViewer.z, 0, -toViewer.x); // viewer's right
+  const side = { right: [right, 1], left: [right, -1], front: [toViewer, 1], back: [toViewer, -1] }[msg.where];
+  if (msg.where === 'top') pos.y += 0.9 * s;
   else {
     pos.y += 0.35 * s;
-    pos.addScaledVector(right, (msg.where === 'right' ? 1 : -1) * 1.0 * s);
+    pos.addScaledVector(side[0], side[1] * 1.0 * s);
   }
   target.position.copy(pos);
   net.send({ type: 'calib-target-pos', where: msg.where, pos: { x: pos.x, y: pos.y, z: pos.z } });
@@ -323,7 +341,9 @@ function frame() {
   const dt = Math.min(clock.getDelta(), 0.05);
   for (const b of creatures) b.update(dt);
   updateFingers();
-  if (target.visible) target.scale.setScalar(0.7 + 0.2 * Math.sin(clock.elapsedTime * 4));
+  if (target.visible) {
+    target.rotation.y += dt * 0.8; // slow spin around the tip shows its depth
+  }
   particles.update(dt);
   holo.render();
   requestAnimationFrame(frame);
