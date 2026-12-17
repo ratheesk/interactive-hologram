@@ -29,7 +29,27 @@ const ROOTS = [
   ['/', path.join(__dirname, 'public')],
 ];
 
+// Debug snapshots from the tracker (webcam frame + overlay, and tracking data),
+// saved to ./debug so they can be inspected later.
+const DEBUG_DIR = path.join(__dirname, 'debug');
+function saveDebug(req, res) {
+  const name = new URL(req.url, 'http://x').searchParams.get('name') || '';
+  if (!/^[\w.-]+\.(jpg|json)$/.test(name)) return res.writeHead(400).end('bad name');
+  const chunks = [];
+  let size = 0;
+  req.on('data', (c) => {
+    size += c.length;
+    if (size > 5e6) req.destroy();
+    else chunks.push(c);
+  });
+  req.on('end', () => {
+    fs.mkdirSync(DEBUG_DIR, { recursive: true });
+    fs.writeFile(path.join(DEBUG_DIR, name), Buffer.concat(chunks), (err) => res.writeHead(err ? 500 : 200).end());
+  });
+}
+
 const server = http.createServer((req, res) => {
+  if (req.method === 'POST' && req.url.startsWith('/debug/save')) return saveDebug(req, res);
   let urlPath = decodeURIComponent(new URL(req.url, 'http://x').pathname);
   if (urlPath === '/') urlPath = '/index.html';
   if (urlPath === '/control') urlPath = '/control.html';

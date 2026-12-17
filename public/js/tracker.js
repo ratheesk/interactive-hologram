@@ -57,6 +57,7 @@ const net = connect({
     if (msg.type === 'calib-ack') ackWaiters.get(msg.i)?.();
     if (msg.type === 'zones') zones = msg.list;
     if (msg.type === 'calib-target-pos') targetWaiter?.(msg.pos);
+    if (msg.type === 'debug-record') recordDebug(msg.seconds || 15);
   },
 });
 
@@ -511,6 +512,54 @@ function draw() {
   $('framing').hidden = !warn;
 }
 
+// ---------------------------------------------------------------- debug recording
+/**
+ * Saves webcam frames (with the tracking overlay) plus tracking data to the
+ * server's ./debug folder, so a session can be inspected afterwards.
+ */
+let recording = false;
+async function recordDebug(seconds = 15) {
+  if (recording) return;
+  recording = true;
+  const id = new Date().toISOString().replace(/[:.]/g, '-');
+  const comp = document.createElement('canvas');
+  comp.width = video.videoWidth;
+  comp.height = video.videoHeight;
+  const cctx = comp.getContext('2d');
+  const log = [];
+  const post = (name, body) => fetch(`/debug/save?name=${name}`, { method: 'POST', body });
+  const t0 = performance.now();
+  let i = 0;
+  try {
+    while (performance.now() - t0 < seconds * 1000) {
+      const left = Math.ceil(seconds - (performance.now() - t0) / 1000);
+      setStatus(`● RECORDING (${left}s) — touch the jellyfish now`, 'err');
+      cctx.drawImage(video, 0, 0);
+      cctx.drawImage(overlay, 0, 0);
+      const blob = await new Promise((r) => comp.toBlob(r, 'image/jpeg', 0.75));
+      const frame = `${id}-${String(i).padStart(3, '0')}.jpg`;
+      log.push({
+        frame,
+        t: Math.round(performance.now() - t0),
+        viewer: $('viewer').value,
+        gate: Number($('gate').value),
+        hands: lastHands.map((h) => ({ x: Math.round(h.x), y: Math.round(h.y), ppm: Math.round(h.ppm) })),
+        fingers: fingersOut.map((f) => ({ p: f.p, depth: f.depth, viewerDepth: f.viewerDepth, near: f.near })),
+        zones,
+      });
+      await post(frame, blob);
+      i++;
+      await sleep(350);
+    }
+    await post(`${id}-log.json`, JSON.stringify({ calib, display, log }, null, 1));
+    setStatus(`Saved ${i} debug frames (${id}).`, 'ok');
+  } catch (e) {
+    setStatus(`Debug recording failed: ${e.message}`, 'err');
+  } finally {
+    recording = false;
+  }
+}
+
 // ---------------------------------------------------------------- main
 async function main() {
   setStatus('Starting webcam…');
@@ -537,6 +586,7 @@ async function main() {
 
 $('calibrate').addEventListener('click', calibrate);
 $('finger').addEventListener('click', fingerCalibrate);
+$('record').addEventListener('click', () => recordDebug(15));
 $('gate').addEventListener('input', () => ($('gateVal').textContent = $('gate').value));
 $('viewer').value = localStorage.getItem('holo-viewer') || 'opposite';
 $('viewer').addEventListener('change', () => localStorage.setItem('holo-viewer', $('viewer').value));
