@@ -773,24 +773,34 @@ async function fingerCalibrate() {
     }
 
     // 1. Per-camera corrections (also used when only one camera sees the hand).
+    //    Side cameras first: their measured height is used for the overhead one.
     const report = [];
-    ready.forEach((c, k) => {
-      const ss = Object.values(samples[k]);
+    const order = ready.map((c, k) => k).sort((a, b) => Number(ready[a].isTop) - Number(ready[b].isTop));
+    const sideK = order.find((k) => !ready[k].isTop);
+    order.forEach((k) => {
+      const c = ready[k];
+      const ss = Object.entries(samples[k]).map(([where, s]) => ({ ...s, where }));
       if (!ss.length) {
         report.push(`${c.label}: didn't see your hand`);
         return;
       }
       if (c.isTop) {
         // Overhead: offset on the screen plane between where the target is and where
-        // the fingertip comes out (using the target's known height for parallax).
-        let ox = 0;
-        let oy = 0;
+        // the fingertip comes out. Parallax needs the finger's height: use the side
+        // camera's measurement (exactly what fusion uses at runtime), so a finger
+        // held a bit above/below the target doesn't turn into a sideways offset.
+        const dx = [];
+        const dy = [];
         for (const s of ss) {
+          const side = sideK !== undefined ? samples[sideK][s.where] : null;
+          const y = side ? ready[sideK].tipToPlane(side.tip).y : s.T.y;
           const want = M.worldToPhone(display, s.T);
-          const got = M.worldToPhone(display, c.topPointAt(s.tip, s.T.y, false));
-          ox += (want[0] - got[0]) / ss.length;
-          oy += (want[1] - got[1]) / ss.length;
+          const got = M.worldToPhone(display, c.topPointAt(s.tip, y, false));
+          dx.push(want[0] - got[0]);
+          dy.push(want[1] - got[1]);
         }
+        const ox = median(dx);
+        const oy = median(dy);
         c.calib.off = { x: ox, y: oy };
         c.save();
         report.push(`${c.label}: offset ${(Math.hypot(ox, oy) * c.pxPerCss()).toFixed(0)} px`);
@@ -832,22 +842,13 @@ async function fingerCalibrate() {
         if (f) pairs.push({ p: f.p, T: T[where] });
       }
       if (pairs.length >= 3) {
+        // Offset only (median, robust to one sloppy touch). Fitting a stretch from a
+        // handful of touches amplified noise instead of fixing it.
         fuseCorr = {};
         let err = 0;
         for (const ax of ['x', 'y', 'z']) {
-          const ps = pairs.map((q) => q.p[ax]);
-          const ts = pairs.map((q) => q.T[ax]);
-          const mp = ps.reduce((s, x) => s + x, 0) / ps.length;
-          const mt = ts.reduce((s, x) => s + x, 0) / ts.length;
-          const vp = ps.reduce((s, x) => s + (x - mp) ** 2, 0) / ps.length;
-          const vt = ts.reduce((s, x) => s + (x - mt) ** 2, 0) / ts.length;
-          let k = 1;
-          // Only fit a scale when the TARGETS spread along this axis (e.g. all the
-          // pyramid's top points share one height, so height gets an offset only).
-          if (vt > 0.15 && vp > 0.05) k = ps.reduce((s, x, i) => s + (x - mp) * (ts[i] - mt), 0) / ps.length / vp;
-          k = Math.min(2, Math.max(0.5, k));
-          fuseCorr[ax] = { k, b: mt - k * mp };
-          err += pairs.reduce((s, q) => s + (k * q.p[ax] + fuseCorr[ax].b - q.T[ax]) ** 2, 0);
+          fuseCorr[ax] = { k: 1, b: median(pairs.map((q) => q.T[ax] - q.p[ax])) };
+          err += pairs.reduce((sum, q) => sum + (q.p[ax] + fuseCorr[ax].b - q.T[ax]) ** 2, 0);
         }
         localStorage.setItem('holo-fuse-corr', JSON.stringify(fuseCorr));
         report.push(`3D correction from ${pairs.length} targets, leftover error ${Math.sqrt(err / pairs.length).toFixed(2)} units`);
