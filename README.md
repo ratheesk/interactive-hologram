@@ -264,6 +264,10 @@ Every scene implements the same small interface: `object`, `hue`, `home`,
   recent gesture events and `window.gestureState` shows the live state.
 - The touch-only version is tagged `v1-touch`.
 
+## Changelog
+
+See [CHANGELOG.md](CHANGELOG.md).
+
 ## Licences
 
 - **Source code**: [MIT](LICENSE).
