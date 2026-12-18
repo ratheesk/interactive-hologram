@@ -1162,6 +1162,14 @@ function drawAll() {
         : gestures.paused ? 'PAUSED  ·  ✌ = rotate again  ·  ✊ = turn  ·  pinch = click'
         : 'CONTROL ON  ·  ✊ = grab & turn  ·  pinch = click  ·  3 fingers = stop')
       : (h ? (gestures.vTime > 0 ? 'Hold ✌ … starting' : 'Hold ✌ to start') : 'No hand in view');
+    if (h) {
+      const c = gestures.curls;
+      ctx.font = '22px ui-monospace, monospace';
+      ctx.fillStyle = 'rgba(0,0,0,0.55)';
+      ctx.fillRect(16, 76, 470, 34);
+      ctx.fillStyle = '#bdf';
+      ctx.fillText(`bend° I${c.index} M${c.middle} R${c.ring} P${c.pinky}  → ${gestures.label}`, 26, 100);
+    }
     ctx.font = 'bold 34px system-ui';
     ctx.fillStyle = 'rgba(0,0,0,0.55)';
     ctx.fillRect(16, 16, ctx.measureText(msg).width + 28, 52);
@@ -1222,6 +1230,7 @@ async function recordDebug(seconds = 15) {
           hands: c.lastHands.map((h) => ({ x: Math.round(h.x), y: Math.round(h.y), ppm: Math.round(h.ppm) })),
         })),
         fused,
+        gesture: mode() === 'gesture' ? gestures.debug() : undefined,
         fingers: fingersOut,
         zones,
       });
