@@ -25,6 +25,8 @@ const OLD_STORE = 'holo-tracker-calib'; // single-camera calibration from earlie
 const MAX_CAMS = 3;
 const MAX_FIT_PX = 15; // calibrations with a larger fit error are rejected
 const PICK_STORE = 'holo-camera-picks'; // labels of the cameras to use
+const MODE_STORE = 'holo-camera-modes'; // label -> 'auto' | 'side' | 'overhead'
+const camModes = () => JSON.parse(localStorage.getItem(MODE_STORE) || '{}');
 const PALM = [0, 5, 9, 13, 17];
 const TIPS = [4, 8, 12, 16, 20];
 const BONES = [
@@ -549,8 +551,11 @@ async function calibrate() {
       const size = Math.max(ps[0].blob.box.x1 - ps[0].blob.box.x0, ps[0].blob.box.y1 - ps[0].blob.box.y0, 10);
       const apart = strong.filter((p, i) => strong.every((q, j) => j === i
         || Math.hypot(p.blob.x - q.blob.x, p.blob.y - q.blob.y) > size * 0.6));
-      const top = apart.length >= 3;
-      const boxes = (top ? strong : [ps[0]]).map((p) => p.blob.box);
+      // The user can force the mode per camera (e.g. a low-angle camera that sees
+      // the screen images directly but only some of them clearly).
+      const forced = camModes()[c.label];
+      const top = forced === 'overhead' ? true : forced === 'side' ? false : apart.length >= 3;
+      const boxes = (top ? (forced === 'overhead' ? ps : strong) : [ps[0]]).map((p) => p.blob.box);
       const b = {
         x0: Math.min(...boxes.map((q) => q.x0)), y0: Math.min(...boxes.map((q) => q.y0)),
         x1: Math.max(...boxes.map((q) => q.x1)), y1: Math.max(...boxes.map((q) => q.y1)),
@@ -1138,7 +1143,15 @@ async function main() {
       location.reload(); // reopen with the new set of cameras
     });
     box.dataset.label = d.label;
-    label.append(box, ` ${d.label || 'Camera'}`);
+    const mode = document.createElement('select');
+    mode.title = 'How this camera sees the hologram';
+    for (const [v, t] of [['auto', 'auto'], ['side', 'side (reflection)'], ['overhead', 'overhead (screen)']]) mode.add(new Option(t, v));
+    mode.value = camModes()[d.label] || 'auto';
+    mode.addEventListener('change', () => {
+      localStorage.setItem(MODE_STORE, JSON.stringify({ ...camModes(), [d.label]: mode.value }));
+      setStatus('Camera mode changed — press Calibrate hologram again.', 'err');
+    });
+    label.append(box, ` ${d.label || 'Camera'} `, mode);
     return label;
   }));
   const devices = all.filter((d) => picks.includes(d.label)).slice(0, MAX_CAMS);
