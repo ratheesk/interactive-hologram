@@ -102,6 +102,20 @@ function zoomAt(factor, p) {
   }
   zoomTarget.s = s;
 }
+/** ✌✌ / Reset button: zoom, slide and turn back to the start; auto-rotation on. */
+function resetView() {
+  zoomTarget.s = 1;
+  zoomTarget.pos.set(0, 0, 0);
+  zoomFocus.set(0, 0, 0);
+  panTarget.set(0, 0, 0);
+  turntable.rotation.y = 0;
+  autoSpin = 1;
+  for (const c of creatures) {
+    c.autoSpin = autoSpin;
+    c.resetView?.(); // e.g. anatomy: back from an organ to the whole body
+  }
+}
+
 function setCreatureCount(n, force = false) {
   n = Math.max(1, Math.min(LAYOUTS.length, n));
   if (creatures.length === n && !force) return;
@@ -540,6 +554,7 @@ const net = preview ? { send() {} } : connect({
     if (msg.type === 'pointer') handlePointer(msg);
     if (msg.type === 'click') handleClick(msg);
     if (msg.type === 'rotate') turnBy(msg.delta); // ✊ grab & turn (about the zoomed spot)
+    if (msg.type === 'reset') resetView();
     if (msg.type === 'pan' && !calibrating) {
       // ✊✊ slide sideways (kept within the view).
       panTarget.x = Math.max(-1.6, Math.min(1.6, panTarget.x + msg.d.x));

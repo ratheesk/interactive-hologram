@@ -1133,10 +1133,11 @@ function trackGestures(dt) {
     net.send({ type: 'click', p, o: { x: p.x + v.x * 20, y: p.y, z: p.z + v.z * 20 }, d: { x: -v.x, y: 0, z: -v.z } });
   }
   if (ev.rotate) net.send({ type: 'rotate', delta: ev.rotate });
+  if (ev.reset) net.send({ type: 'reset' }); // ✌✌ reset the view
   if (ev.pan) net.send({ type: 'pan', d: { x: right.x * ev.pan, z: right.z * ev.pan } }); // ✊✊ slide sideways (viewer's right)
   if (ev.zoom) net.send({ type: 'zoom', factor: ev.zoom, p }); // left ✊/✌ + right pinch: zoom at the pointer
   // Recent gesture events, for debugging from the console (window.gestureLog).
-  if (ev.clicked || ev.zoom || ev.pan || ev.toggled || ev.grab || ev.release || ev.resume) {
+  if (ev.clicked || ev.zoom || ev.pan || ev.reset || ev.toggled || ev.grab || ev.release || ev.resume) {
     const log = (window.gestureLog ||= []);
     log.push({ t: new Date().toLocaleTimeString(), ...ev, p, right: gestures.label, left: gestures.leftPose.label, modifier: gestures.modifier });
     if (log.length > 50) log.shift();
@@ -1211,7 +1212,8 @@ function drawAll() {
       ctx.stroke();
     }
     const msg = gestures.on
-      ? (gestures.modifier ? (gestures.modifier === 'zoomIn' ? '✊ left: ZOOM IN — point & pinch with right' : '✌ left: ZOOM OUT — point & pinch with right')
+      ? (gestures.resetting ? (gestures.resetLatched ? '✌✌ VIEW RESET' : 'Hold ✌✌ … resetting the view')
+        : gestures.modifier ? (gestures.modifier === 'zoomIn' ? '✊ left: ZOOM IN — point & pinch with right' : '✌ left: ZOOM OUT — point & pinch with right')
         : gestures.grabbing ? (gestures.panning ? '✊✊ MOVE — slide right fist left/right' : '✊ GRABBED — move left/right to turn')
         : gestures.pinched ? '● CLICK'
         : gestures.vTime > 0 ? (gestures.sign === 'v' ? 'Hold ✌ … rotating again' : 'Hold 3 fingers … stopping')
@@ -1386,6 +1388,7 @@ async function main() {
 $('calibrate').addEventListener('click', calibrate);
 $('finger').addEventListener('click', fingerCalibrate);
 $('record').addEventListener('click', () => recordDebug(15));
+$('resetView').addEventListener('click', () => net.send({ type: 'reset' }));
 $('gate').addEventListener('input', () => ($('gateVal').textContent = $('gate').value));
 $('mode').value = localStorage.getItem('holo-mode') || 'touch';
 $('mode').addEventListener('change', () => {

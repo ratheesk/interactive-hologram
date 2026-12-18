@@ -117,8 +117,10 @@ fist does. An open hand is the resting pose and never triggers anything.
 | Left ✊ held + right | 🤏 pinch and release | Zoom in ×1.5 on the pointed spot (up to 4×) |
 | Left ✌ held + right | 🤏 pinch and release | Zoom out (fully out re-centres) |
 | Left ✊ + right ✊ | move the right fist left/right | Slide the model sideways |
+| Both | ✌ with both hands, held ~1 s | Reset the view: zoom, slide and turn back to the start; an open organ returns to the body |
 
 When zoomed in, turning pivots around the zoomed spot so it stays in view.
+The tracker page also has a **Reset view** button that does the same.
 
 How gestures are recognised:
 

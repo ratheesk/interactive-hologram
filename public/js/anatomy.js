@@ -226,6 +226,11 @@ export class Anatomy {
     return this.object.getWorldPosition(new THREE.Vector3());
   }
 
+  /** Reset: back from an organ to the whole body. */
+  resetView() {
+    if (this.state === 'organ' || this.state === 'zoomIn') [this.state, this.stateT] = ['zoomOut', 0];
+  }
+
   /** Touched organ `id`: zoom into it; in organ view, zoom back out. */
   startle(point, id) {
     if (this.state === 'body' && id && this.parts[id]) {

@@ -12,6 +12,7 @@
 //   just a modifier for the right hand's pinch:
 //   ✊ left fist  + right pinch -> zoom IN at the pointed spot (on release)
 //   ✊ left fist  + right ✊ moved left/right -> slide the model sideways
+//   ✌✌ V with both hands, held ~1 s -> reset the view
 //   ✌  left V     + right pinch -> zoom OUT from the pointed spot (on release)
 //
 // Fingers are classified from the hand SKELETON: the accumulated bend angles at
@@ -125,6 +126,9 @@ export class GestureController {
     this.leftPose = { fingerState: { index: 'ext', middle: 'ext', ring: 'ext', pinky: 'ext' }, curls: {}, candidate: null, candidateFrames: 0, label: 'none' };
     this.modifier = null; // 'zoomIn' (left ✊) | 'zoomOut' (left ✌) | null
     this.leftHand = null;
+    this.resetTime = 0; // how long ✌✌ has been held
+    this.resetLatched = false;
+    this.resetting = false;
   }
 
   /**
@@ -231,7 +235,23 @@ export class GestureController {
     //   ✌ when on and paused -> resume the automatic rotation
     const now = performance.now();
     const sign = this.sign;
-    const acts = sign && ((!this.on && sign === 'v') || (this.on && sign === 'three') || (this.on && sign === 'v' && this.paused));
+    // ✌✌ both hands in a V, held ~1 s -> reset the view (zoom, slide, turn, organ).
+    const leftV = !!this.leftHand && (this.leftPose.label === 'v' || this.leftPose.label === 'two');
+    const bothV = this.on && sign === 'v' && leftV;
+    this.resetting = bothV;
+    if (bothV) {
+      this.resetTime += dt;
+      this.vTime = 0;
+      if (!this.resetLatched && this.resetTime > 1) {
+        this.resetLatched = true;
+        this.paused = false;
+        ev.reset = true;
+      }
+    } else {
+      this.resetTime = 0;
+      this.resetLatched = false;
+    }
+    const acts = !bothV && sign && ((!this.on && sign === 'v') || (this.on && sign === 'three') || (this.on && sign === 'v' && this.paused));
     if (acts) {
       this.vTime += dt;
       this.releaseTime = 0;
