@@ -643,7 +643,24 @@ async function calibrate() {
       }
     }
 
-    // 4. Fit each camera.
+    // 4. Fit each camera. One mis-detected dot (e.g. someone moving behind the
+    //    pyramid) can ruin a fit, so drop the worst dot and refit while the error
+    //    is too high and at least 6 good dots remain.
+    const robust = (p, fitFwd) => {
+      for (;;) {
+        const fwd = fitFwd(p.plane, p.img);
+        const res = p.plane.map((q, i) => {
+          const r = fwd(q);
+          return Math.hypot(r.x - p.img[i].x, r.y - p.img[i].y);
+        });
+        const err = Math.sqrt(res.reduce((sum, r) => sum + r * r, 0) / res.length);
+        if (err <= MAX_FIT_PX * 0.3 || p.img.length <= 6) return { err, dropped: p.dropped || 0 };
+        const worst = res.indexOf(Math.max(...res));
+        p.img.splice(worst, 1);
+        p.plane.splice(worst, 1);
+        p.dropped = (p.dropped || 0) + 1;
+      }
+    };
     for (const p of active) {
       p.cam.markers = p.img;
       const total = layout(p.group).pts.length;
@@ -653,6 +670,7 @@ async function calibrate() {
       }
       if (p.top) {
         // Screen plane <-> image homography, and the camera's position above the screen.
+        robust(p, (a, b) => (q) => M.applyH(M.homography(a, b), q));
         const H = M.homography(p.plane, p.img);
         const Hinv = M.homography(p.img, p.plane);
         const err = Math.sqrt(p.plane.reduce((s, q, i) => {
@@ -672,9 +690,10 @@ async function calibrate() {
         }
         p.cam.calib = { mode: 'top', H, Hinv, cam, C, kc: 1, rms: err, found: p.img.length, colour: p.colour };
         p.cam.save();
-        report.push(`${p.cam.label}: overhead, ${p.colour} dots, ${err.toFixed(1)} px, ${(-C[2] / 63).toFixed(0)} cm above`);
+        report.push(`${p.cam.label}: overhead, ${p.colour} dots, ${err.toFixed(1)} px, ${(-C[2] / 63).toFixed(0)} cm above${p.dropped ? ` (ignored ${p.dropped} bad dot${p.dropped > 1 ? 's' : ''})` : ''}`);
         continue;
       }
+      if (p.img.length >= 6) robust(p, (a, b) => M.fitAffine(a, b));
       const inv = M.fitAffine(p.img, p.plane);
       const fwd = M.fitAffine(p.plane, p.img);
       const err = Math.sqrt(p.plane.reduce((s, q, i) => {
@@ -688,7 +707,7 @@ async function calibrate() {
       }
       p.cam.calib = { mode: 'side', side: p.side, inv: inv.params, fwd: fwd.params, kc: 1, rms: err, found: p.img.length, colour: p.colour };
       p.cam.save();
-      report.push(`${p.cam.label}: ${p.side} face, ${p.colour} dots, ${err.toFixed(1)} px`);
+      report.push(`${p.cam.label}: ${p.side} face, ${p.colour} dots, ${err.toFixed(1)} px${p.dropped ? ` (ignored ${p.dropped} bad dot${p.dropped > 1 ? 's' : ''})` : ''}`);
     }
     const ok = cams.filter((c) => c.calib).length;
     setStatus(ok ? `Calibrated — ${report.join(' · ')}. Now do the finger step.` : `Calibration failed — ${report.join(' · ')}.`, ok ? 'ok' : 'err');
