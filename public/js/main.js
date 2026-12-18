@@ -4,6 +4,7 @@ import { getGlowTexture } from './butterfly.js';
 import { Jellyfish } from './jellyfish.js';
 import { Octopus } from './octopus.js';
 import { ChristmasTree } from './tree.js';
+import { Heart } from './heart.js';
 import { Particles } from './particles.js';
 import { connect } from './net.js';
 
@@ -37,6 +38,7 @@ function snowfall(dt) {
 // ---- Creatures (hover at fixed spots so they're easy to touch) -----------
 const KINDS = {
   tree: { make: (o) => new ChristmasTree(o), hues: [130, 140, 120, 150] },
+  heart: { make: (o) => new Heart(o), hues: [350, 350, 350, 350] },
   octopus: { make: (o) => new Octopus(o), hues: [290, 330, 260, 20] },
   jellyfish: { make: (o) => new Jellyfish(o), hues: [190, 300, 160, 45] },
 };
@@ -73,7 +75,7 @@ function touch(p) {
   };
   let nearest = creatures[0];
   for (const c of creatures) if (dist(c) < dist(nearest)) nearest = c;
-  if (nearest.kind === 'octopus' || nearest.kind === 'tree') {
+  if (nearest.kind === 'octopus' || nearest.kind === 'tree' || nearest.kind === 'heart') {
     if (dist(nearest) < 0.4) react(nearest, point);
     return;
   }
@@ -83,6 +85,10 @@ function touch(p) {
 
 /** A creature's reaction to a touch: the octopus inks and hides, others sparkle. */
 function react(c, point) {
+  if (c.kind === 'heart') {
+    c.startle(point);
+    return;
+  }
   if (c.kind === 'tree') {
     c.startle(point);
     snowTime = Math.max(snowTime, 5); // let it snow!
