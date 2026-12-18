@@ -85,7 +85,7 @@ const zoomTarget = { s: 1, pos: new THREE.Vector3() }; // zoomer eases toward th
 // turns and zooms with the scene, giving the eye a depth reference so the image
 // reads as floating in space (a tip from Pepper's-ghost display guides).
 const floor = new THREE.Mesh(
-  new THREE.CircleGeometry(2.3, 96).rotateX(-Math.PI / 2),
+  new THREE.CircleGeometry(0.9, 96).rotateX(-Math.PI / 2),
   new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
@@ -102,13 +102,16 @@ const floor = new THREE.Mesh(
       void main() {
         float r = length(vP);
         float a = atan(vP.y, vP.x) / 6.2831853 * 12.0;
-        float g = max(line(r * 2.0), line(a) * smoothstep(0.3, 0.7, r));
-        float fade = smoothstep(2.3, 0.6, r);
-        gl_FragColor = vec4(vec3(0.25, 0.7, 1.0) * g * fade * 0.18, 1.0);
+        float g = max(line(r * 4.0), line(a) * smoothstep(0.15, 0.35, r));
+        float fade = smoothstep(0.9, 0.3, r);
+        float pool = exp(-r * r * 6.0) * 0.12; // soft light under the object
+        gl_FragColor = vec4(vec3(0.25, 0.7, 1.0) * (g * fade * 0.3 + pool), 1.0);
       }`,
   })
 );
-floor.position.y = -1.45;
+// Small and raised: it must fit inside each view (the bottom edge and the inner
+// corners, where neighbouring views overlap, would cut a bigger one off).
+floor.position.y = -0.85; // just under the scenes, so they float above it
 turntable.add(floor);
 const zoomFocus = new THREE.Vector3(); // the spot last zoomed into (world)
 
