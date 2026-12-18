@@ -19,6 +19,7 @@ const holo = new HologramRenderer(document.getElementById('holo'), scene);
 // Before each pyramid view is drawn, let creatures turn text toward that view.
 holo.onBeforeView = (cam) => {
   for (const c of creatures) c.faceCamera?.(cam);
+  tipFloorToward(cam);
 };
 const particles = new Particles();
 scene.add(particles.object);
@@ -81,11 +82,11 @@ const panTarget = new THREE.Vector3();
 let autoSpin = 1;
 const zoomTarget = { s: 1, pos: new THREE.Vector3() }; // zoomer eases toward this
 
-// Faint glowing floor grid under the scene (rings + spokes, fading outwards). It
+// Glowing checkerboard floor under the scene (fading outwards). It
 // turns and zooms with the scene, giving the eye a depth reference so the image
 // reads as floating in space (a tip from Pepper's-ghost display guides).
 const floor = new THREE.Mesh(
-  new THREE.CircleGeometry(0.9, 96).rotateX(-Math.PI / 2),
+  new THREE.PlaneGeometry(1.9, 1.9).rotateX(-Math.PI / 2),
   new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
@@ -96,24 +97,36 @@ const floor = new THREE.Mesh(
       void main() { vP = position.xz; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
     fragmentShader: /* glsl */ `
       varying vec2 vP;
-      // Anti-aliased grid lines (width in screen pixels), so the floor doesn't
-      // shimmer when seen almost edge-on.
-      float line(float v) { float d = abs(fract(v - 0.5) - 0.5) / max(fwidth(v), 1e-4); return 1.0 - min(d / 2.2, 1.0); } // ~2 px lines
+      // Checkerboard floor: straight grid lines converge in perspective, which
+      // the eye reads as depth. Lines are anti-aliased (width in screen pixels)
+      // so they don't shimmer when seen almost edge-on.
+      float line(float v) { float d = abs(fract(v - 0.5) - 0.5) / max(fwidth(v), 1e-4); return 1.0 - min(d / 1.8, 1.0); }
       void main() {
-        float r = length(vP);
-        float a = atan(vP.y, vP.x) / 6.2831853 * 12.0;
-        float g = max(line(r * 4.0), line(a) * smoothstep(0.15, 0.35, r));
-        float fade = smoothstep(0.9, 0.3, r);
-        float pool = exp(-r * r * 5.0) * 0.35; // soft light under the object
-        float rim = smoothstep(0.06, 0.0, abs(r - 0.82)) * 0.9; // bright outer ring
-        gl_FragColor = vec4(vec3(0.3, 0.75, 1.0) * (g * fade * 0.85 + pool + rim), 1.0);
+        vec2 t = vP / 0.3; // tile size
+        float g = max(line(t.x), line(t.y));
+        float checker = mod(floor(t.x) + floor(t.y), 2.0) * 0.12; // alternate tiles glow faintly
+        float edge = max(abs(vP.x), abs(vP.y));
+        float fade = smoothstep(0.95, 0.45, edge);
+        gl_FragColor = vec4(vec3(0.3, 0.75, 1.0) * (g * 0.8 + checker) * fade, 1.0);
       }`,
   })
 );
 // Small and raised: it must fit inside each view (the bottom edge and the inner
 // corners, where neighbouring views overlap, would cut a bigger one off).
-floor.position.y = -0.85; // just under the scenes, so they float above it
-turntable.add(floor);
+// Each view's camera looks almost straight across, which would show the floor
+// edge-on. So per view, the floor is tipped toward that view's camera (as if
+// looking down on it): every face sees the checkerboard recede in perspective.
+const floorHolder = new THREE.Group(); // tipped per view (not turned)
+floorHolder.position.y = -0.85; // just under the scenes, so they float above it
+floorHolder.add(floor);
+zoomer.add(floorHolder);
+const FLOOR_TIP = 28 * (Math.PI / 180);
+function tipFloorToward(cam) {
+  const toCam = new THREE.Vector3(cam.position.x, 0, cam.position.z).normalize();
+  const normal = new THREE.Vector3(0, Math.cos(FLOOR_TIP), 0).addScaledVector(toCam, Math.sin(FLOOR_TIP));
+  floorHolder.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), normal);
+  floor.rotation.y = turntable.rotation.y; // still turns with the model
+}
 const zoomFocus = new THREE.Vector3(); // the spot last zoomed into (world)
 
 /**
