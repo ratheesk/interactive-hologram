@@ -70,13 +70,32 @@ zoomer.add(turntable);
 scene.add(zoomer);
 let autoSpin = 1;
 const zoomTarget = { s: 1, pos: new THREE.Vector3() }; // zoomer eases toward this
+const zoomFocus = new THREE.Vector3(); // the spot last zoomed into (world)
+
+/**
+ * ✊ Turn by `delta` about the vertical axis through the zoomed spot, so that
+ * spot stays in view (when not zoomed, that's the centre: a plain turn).
+ * World point = zoomer.pos + s * R(turn) * x, so turning about the focus f
+ * means pos' = f + R(delta) * (pos - f).
+ */
+function turnBy(delta) {
+  turntable.rotation.y += delta;
+  const pivot = (v) => v.sub(zoomFocus).applyAxisAngle(THREE.Object3D.DEFAULT_UP, delta).add(zoomFocus);
+  pivot(zoomTarget.pos);
+  pivot(zoomer.position); // also the eased position, so there's no swing while it catches up
+}
 
 /** Zoom by `factor` about world point `p` (that point stays where it is). */
 function zoomAt(factor, p) {
   const s = Math.max(1, Math.min(4, zoomTarget.s * factor));
   const k = s / zoomTarget.s;
-  if (s <= 1.001) zoomTarget.pos.set(0, 0, 0); // fully out: back to centre
-  else zoomTarget.pos.sub(p).multiplyScalar(k).add(p);
+  if (s <= 1.001) {
+    zoomTarget.pos.set(0, 0, 0); // fully out: back to centre
+    zoomFocus.set(0, 0, 0);
+  } else {
+    zoomTarget.pos.sub(p).multiplyScalar(k).add(p);
+    zoomFocus.copy(p);
+  }
   zoomTarget.s = s;
 }
 function setCreatureCount(n, force = false) {
@@ -516,7 +535,7 @@ const net = preview ? { send() {} } : connect({
     if (msg.type === 'fingers') handleFingers(msg.list);
     if (msg.type === 'pointer') handlePointer(msg);
     if (msg.type === 'click') handleClick(msg);
-    if (msg.type === 'rotate') turntable.rotation.y += msg.delta; // ✊ grab & turn
+    if (msg.type === 'rotate') turnBy(msg.delta); // ✊ grab & turn (about the zoomed spot)
     if (msg.type === 'zoom' && !calibrating) {
       zoomAt(msg.factor, new THREE.Vector3(msg.p.x, msg.p.y, msg.p.z)); // left 🖐/✌ + right pinch
       particles.burst(new THREE.Vector3(msg.p.x, msg.p.y, msg.p.z), msg.factor > 1 ? 150 : 30, 20);
