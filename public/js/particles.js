@@ -11,8 +11,9 @@ const EDGE_FADE = 0.3;
  * Fading is done by darkening vertex colours (additive blending => black = invisible).
  */
 export class Particles {
-  constructor(count = 600, { size = 0.12, drag = 1.8 } = {}) {
+  constructor(count = 600, { size = 0.12, drag = 1.8, edge = EDGE } = {}) {
     this.dragRate = drag;
+    this.edge = edge; // fade-out distance from the centre (Infinity = never)
     this.count = count;
     this.pos = new Float32Array(count * 3);
     this.col = new Float32Array(count * 3);
@@ -94,7 +95,7 @@ export class Particles {
       // Also fade out near the edge of the visible volume, so sparkles never
       // get visibly cut off by the edge of a pyramid view.
       const reach = Math.max(Math.abs(this.pos[j]), Math.abs(this.pos[j + 1]), Math.abs(this.pos[j + 2]));
-      const edge = Math.min(1, Math.max(0, (EDGE - reach) / EDGE_FADE));
+      const edge = Math.min(1, Math.max(0, (this.edge - reach) / EDGE_FADE));
       const a = Math.min(1, (1 - t) * 8) * Math.min(1, t * 2.5) * edge;
       const b = this.base[i];
       this.col[j] = b.r * a;
