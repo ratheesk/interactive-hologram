@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
-import { textSprite } from './text-sprite.js';
 import { getGlowTexture } from './butterfly.js';
 
 // Dinosaurs: animated low-poly models by Quaternius (CC0, public/dinosaurs/).
@@ -28,12 +27,12 @@ const SPECIES = [
   { file: 'Parasaurolophus', name: 'PARASAUROLOPHUS',
     facts: ['Its hollow head crest may have made trumpet-like calls', 'A plant-eater, about 9 metres long', 'Lived about 77 to 73 million years ago'] },
 ];
-const FIRE_FACT = 'Just for fun: real dinosaurs could not breathe fire!';
 
-const FLOOR_Y = -0.85; // ground level (kept clear of the views' inner corners)
-const FIT_LENGTH = 2.3; // nose-to-tail, scene units
-const FIT_HEIGHT = 1.7;
-const TRACK = 3.2; // length of the scrolling ground (along the run direction)
+// Big: no text, so the dinosaur can fill most of each view.
+const FLOOR_Y = -1.0; // ground level
+const FIT_LENGTH = 3.3; // nose-to-tail, scene units
+const FIT_HEIGHT = 2.1;
+const TRACK = 4.2; // length of the scrolling ground (along the run direction)
 const RUN_SPEED = 1.8; // scene units per second the world rushes past
 
 // ---- Particles (fire, smoke, dust) ----------------------------------------
@@ -159,7 +158,7 @@ function groundMaterial() {
         vec3 c = mix(vec3(0.22, 0.16, 0.09), vec3(0.32, 0.25, 0.13), n);
         c = mix(c, vec3(0.18, 0.3, 0.12), step(0.8, hash(cell + 7.0))); // grass tufts
         c += vec3(0.25, 0.55, 0.3) * max(line(q.x * 2.5), line(q.y * 2.5)) * 0.35; // glowing grid: speed lines
-        float fade = smoothstep(${(TRACK / 2).toFixed(2)}, ${(TRACK / 2 - 0.7).toFixed(2)}, abs(vP.y)) * smoothstep(0.9, 0.6, abs(vP.x));
+        float fade = smoothstep(${(TRACK / 2).toFixed(2)}, ${(TRACK / 2 - 0.7).toFixed(2)}, abs(vP.y)) * smoothstep(1.3, 0.9, abs(vP.x));
         gl_FragColor = vec4(c * 1.4, fade * uOpacity);
       }`,
   });
@@ -225,7 +224,9 @@ export class Dinosaurs {
     this.kind = 'dinosaurs';
     this.hue = 30;
     this.size = scale;
-    this.home = home.clone().add(new THREE.Vector3(0, -0.2, 0)); // same framing as the other scenes
+    // Lifted so the feet and ground stay clear of the views' inner corners
+    // (neighbouring views overlap there, near the pyramid tip).
+    this.home = home.clone().add(new THREE.Vector3(0, 0.45, 0));
     this.object = new THREE.Group();
     this.object.position.copy(this.home);
     this.object.scale.setScalar(scale);
@@ -242,7 +243,7 @@ export class Dinosaurs {
 
     // Landscape rushing past.
     this.groundMat = groundMaterial();
-    const ground = new THREE.Mesh(new THREE.PlaneGeometry(1.8, TRACK).rotateX(-Math.PI / 2), this.groundMat);
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(2.6, TRACK).rotateX(-Math.PI / 2), this.groundMat);
     ground.position.y = FLOOR_Y;
     ground.renderOrder = -1;
     this.turn.add(ground);
@@ -251,8 +252,8 @@ export class Dinosaurs {
     types.forEach((type, i) => {
       const prop = makeProp(type);
       const side = i % 2 ? 1 : -1;
-      prop.position.set(side * (0.62 + Math.random() * 0.22), FLOOR_Y, -TRACK / 2 + (i + 0.5) * (TRACK / types.length));
-      prop.scale.setScalar(0.8 + Math.random() * 0.5);
+      prop.position.set(side * (0.95 + Math.random() * 0.3), FLOOR_Y, -TRACK / 2 + (i + 0.5) * (TRACK / types.length));
+      prop.scale.setScalar(1.2 + Math.random() * 0.6);
       this.turn.add(prop);
       this.props.push(prop);
     });
@@ -262,24 +263,14 @@ export class Dinosaurs {
     this.fx = new Particles(700);
     this.turn.add(this.fx.points);
 
-    this.title = textSprite('', { size: 100, color: '#fff4d8', glow: '#ff9a30' });
-    this.title.scale.set(2.5, 0.31, 1);
-    this.title.position.set(0, 1.55, 0);
-    this.fact = textSprite('', { size: 100, lines: 2 });
-    this.fact.scale.set(2.6, 0.65, 1);
-    this.fact.position.set(0, 1.08, 0);
-    this.object.add(this.title, this.fact);
 
     this.cache = {};
     this.index = Math.floor(seed) % SPECIES.length;
     this.dino = null;
     this.state = 'loading';
     this.stateT = 0;
-    this.factIndex = -1;
-    this.factT = 0;
     this.fireT = 0; // > 0 while breathing fire
     this.nextFire = 3;
-    this.toldFire = false;
     this.show(this.index);
   }
 
@@ -321,9 +312,6 @@ export class Dinosaurs {
     d.action = null;
     this.dino = { ...d, sp: SPECIES[i] };
     this.play('Walk');
-    this.title.setText(SPECIES[i].name);
-    this.factIndex = -1;
-    this.factT = 99;
     [this.state, this.stateT] = ['enter', 0];
   }
 
@@ -371,11 +359,6 @@ export class Dinosaurs {
     this.play('Attack', { once: true, fade: 0.15 });
     this.fireT = 1.6;
     this.nextFire = 5 + Math.random() * 3;
-    if (!this.toldFire) {
-      this.toldFire = true;
-      this.fact.setText(FIRE_FACT);
-      this.factT = 0;
-    }
   }
 
   resetView() {
@@ -453,23 +436,10 @@ export class Dinosaurs {
       }
       // Dust kicked up behind the running feet.
       if (running && Math.random() < dt * 30) {
-        const x = (Math.random() - 0.5) * 0.35;
-        this.fx.emit(new THREE.Vector3(x, FLOOR_Y + 0.03, -0.3 - Math.random() * 0.4), new THREE.Vector3(x * 0.5, 0.15 + Math.random() * 0.2, -0.3), 0.9, 1);
+        const x = (Math.random() - 0.5) * 0.5;
+        this.fx.emit(new THREE.Vector3(x, FLOOR_Y + 0.03, -0.4 - Math.random() * 0.6), new THREE.Vector3(x * 0.5, 0.15 + Math.random() * 0.2, -0.3), 0.9, 1);
       }
     }
     this.fx.update(dt, -this.speed);
-
-    // Labels: name always; facts rotate every 5 s.
-    const visible = this.state === 'run' || this.state === 'enter';
-    fade(this.title, visible ? 1 : 0);
-    fade(this.fact, this.state === 'run' ? 1 : 0);
-    if (d && this.state === 'run') {
-      this.factT += dt;
-      if (this.factT > 5) {
-        this.factT = 0;
-        this.factIndex = (this.factIndex + 1) % d.sp.facts.length;
-        this.fact.setText(d.sp.facts[this.factIndex]);
-      }
-    }
   }
 }

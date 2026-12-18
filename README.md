@@ -86,9 +86,9 @@ reveal the trick. Touch or pinch to skip ahead.
   Velociraptor, Apatosaurus and Parasaurolophus (Quaternius, CC0) charge
   through a landscape: the ground, trees, rocks and ferns rush past and dust
   kicks up. Every few seconds, and when touched or pinched, the dinosaur rears
-  up and breathes fire from its mouth; a fact makes clear that real dinosaurs
-  could not. Name and facts (when it lived, size, diet) are shown, and every
-  ~20 s the next species takes over.
+  up and breathes fire from its mouth (just for fun: real dinosaurs could not).
+  No text, so the dinosaur fills the view; every ~20 s the next species takes
+  over.
 - **Butterflies**: six glowing butterflies flutter round a little flower
   garden; now and then one lands on a flower and slowly opens and closes its
   wings. Touch or pinch one and it startles away.
