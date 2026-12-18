@@ -66,6 +66,7 @@ const creatures = [];
 const turntable = new THREE.Group();
 scene.add(turntable);
 let autoSpin = 1;
+let zoomTarget = 1; // 🤏🤏 two-hand zoom (the turntable scales smoothly toward this)
 function setCreatureCount(n, force = false) {
   n = Math.max(1, Math.min(LAYOUTS.length, n));
   if (creatures.length === n && !force) return;
@@ -85,7 +86,15 @@ function setCreatureCount(n, force = false) {
  * model, have one per part (hitZones) with an id saying which part it is.
  */
 function zonesOf(c) {
-  return c.hitZones ? c.hitZones() : [{ ...c.hitZone(), id: null }];
+  if (c.hitZones) return c.hitZones(); // already in world space
+  return [{ ...turntableZone(c.hitZone()), id: null }];
+}
+
+/** A creature's hitZone() is relative to the turntable: apply its turn and zoom. */
+function turntableZone(z) {
+  turntable.updateMatrixWorld();
+  const m = turntable.matrixWorld;
+  return { a: z.a.clone().applyMatrix4(m), b: z.b.clone().applyMatrix4(m), r: z.r * turntable.scale.x };
 }
 
 /** A fingertip touched the hologram volume at world point p. */
@@ -496,6 +505,7 @@ const net = preview ? { send() {} } : connect({
     if (msg.type === 'pointer') handlePointer(msg);
     if (msg.type === 'click') handleClick(msg);
     if (msg.type === 'rotate') turntable.rotation.y += msg.delta; // ✊ grab & turn
+    if (msg.type === 'zoom') zoomTarget = Math.max(0.5, Math.min(2.5, msg.scale)); // 🤏🤏
     if (msg.type === 'spin') {
       // Pause (after letting go) or resume (✌) the creatures' own rotation.
       autoSpin = msg.auto ? 1 : 0;
@@ -524,7 +534,7 @@ setInterval(() => {
   net.send({
     type: 'zones',
     list: creatures.map((c) => {
-      const z = c.hitZone();
+      const z = turntableZone(c.hitZone());
       return { a: v3(z.a), b: v3(z.b), r: z.r, hit: now - (lastHit.get(c) || 0) < 500 };
     }),
   });
@@ -536,6 +546,7 @@ const clock = new THREE.Clock();
 function frame() {
   const dt = Math.min(clock.getDelta(), 0.05);
   for (const b of creatures) b.update(dt);
+  turntable.scale.setScalar(turntable.scale.x + (zoomTarget - turntable.scale.x) * Math.min(1, dt * 10));
   updateFingers();
   updatePointer(dt);
   if (target.visible) targetMark.scale.setScalar(0.8 + 0.35 * Math.sin(clock.elapsedTime * 6));

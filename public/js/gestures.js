@@ -89,6 +89,14 @@ class OneEuro {
   }
 }
 
+/** Image distance (px) between two hands' pinch points (thumb tip + index tip midpoints). */
+function pinchDist([a, b], W, H) {
+  const mid = (lm) => ({ x: ((lm[4].x + lm[8].x) / 2) * W, y: ((lm[4].y + lm[8].y) / 2) * H });
+  const p = mid(a.lm);
+  const q = mid(b.lm);
+  return Math.hypot(p.x - q.x, p.y - q.y);
+}
+
 export class GestureController {
   constructor() {
     this.on = false; // control active
@@ -114,6 +122,53 @@ export class GestureController {
     this.candidateFrames = 0;
     this.label = 'none'; // steady gesture: v | three | fist | point | open | two | none
     this.sign = null;
+    // 🤏🤏 two-hand zoom: pinch with both hands and pull apart / push together.
+    this.zoom = 1; // current zoom factor (sent to the phone)
+    this.zooming = false;
+    this.zoomStart = null; // { dist, zoom } when both pinches began
+    this.zoomEndTime = 0;
+    this.pinchTime = 0; // how long the current one-hand pinch has been held
+    this.pinchUsed = false; // the current pinch turned into a zoom: don't click on release
+  }
+
+  /**
+   * Two-hand zoom. Returns true while zooming (other gestures are then frozen).
+   * Uses the two biggest hands; distance between their pinch points (thumb+index
+   * midpoints) sets the zoom relative to when both pinches started.
+   */
+  twoHandZoom(hands, W, H, dt, ev) {
+    const two = [...hands].sort((a, b) => imageSize(b.lm, W, H) - imageSize(a.lm, W, H)).slice(0, 2);
+    const ratios = two.map((h) => pinchRatio(h.wl));
+    const both = two.length === 2 && ratios.every((r) => r < 0.3);
+    const eitherOpen = two.length < 2 || ratios.some((r) => r > 0.45);
+    if (!this.zooming && both) {
+      this.zooming = true;
+      this.zoomStart = { dist: pinchDist(two, W, H), zoom: this.zoom };
+      this.zoomEndTime = 0;
+      this.pinchUsed = true;
+      ev.zoomStart = true;
+    }
+    if (!this.zooming) return false;
+    if (eitherOpen) {
+      // Let go after a short grace period (one noisy frame doesn't end it).
+      this.zoomEndTime += dt;
+      if (this.zoomEndTime > 0.15) {
+        this.zooming = false;
+        ev.zoomEnd = true;
+        return false;
+      }
+      return true;
+    }
+    this.zoomEndTime = 0;
+    const d = pinchDist(two, W, H);
+    if (this.zoomStart.dist > 1) {
+      const z = Math.max(0.5, Math.min(2.5, this.zoomStart.zoom * (d / this.zoomStart.dist)));
+      if (Math.abs(z - this.zoom) > 0.005) {
+        this.zoom = z;
+        ev.zoom = z;
+      }
+    }
+    return true;
   }
 
   /** Classify the hand pose from the skeleton (with hysteresis + steadiness). */
@@ -222,8 +277,12 @@ export class GestureController {
     if (!this.on) {
       this.pinched = false;
       this.grabbing = false;
+      this.zooming = false;
       return ev;
     }
+
+    // 🤏🤏 both hands pinching: zoom (pointer, clicks and grabbing wait).
+    if (this.twoHandZoom(hands, W, H, dt, ev)) return ev;
 
     // ✊ grab & turn: a steady fist grabs; moving it left/right turns the hologram;
     // opening the hand (steadily, ~0.3 s) lets go and leaves it paused at that angle.
@@ -253,23 +312,32 @@ export class GestureController {
     }
 
     // ☝ pointer: index fingertip, relative to where the hand was when control started.
+    // Held still while pinching, so the click lands where you aimed.
     const tx = this.tipX.filter(lm[INDEX[3]].x * W, dt);
     const ty = this.tipY.filter(lm[INDEX[3]].y * H, dt);
     if (!this.origin) this.origin = { x: tx, y: ty };
     // Moving the hand ~30% of the image width sweeps the whole hologram (~3 units).
     const gain = 3 / (0.3 * W);
-    this.pointer = {
-      x: Math.max(-1.6, Math.min(1.6, (this.origin.x - tx) * gain)),
-      y: Math.max(-1.4, Math.min(1.6, (this.origin.y - ty) * gain)),
-    };
+    if (!this.pinched) {
+      this.pointer = {
+        x: Math.max(-1.6, Math.min(1.6, (this.origin.x - tx) * gain)),
+        y: Math.max(-1.4, Math.min(1.6, (this.origin.y - ty) * gain)),
+      };
+    }
 
-    // 🤏 click on pinch (hysteresis: one pinch = one click). Not during a sign or fist.
+    // 🤏 click on a quick pinch, fired on RELEASE — so a pinch that becomes a
+    // two-hand zoom (or is held long) never clicks. Not during a sign or fist.
     const r = pinchRatio(wl);
     if (!this.pinched && r < 0.3 && !this.sign && label !== 'fist') {
       this.pinched = true;
-      ev.clicked = true;
-    } else if (this.pinched && r > 0.45) {
-      this.pinched = false;
+      this.pinchTime = 0;
+      this.pinchUsed = false;
+    } else if (this.pinched) {
+      this.pinchTime += dt;
+      if (r > 0.45) {
+        this.pinched = false;
+        if (!this.pinchUsed && this.pinchTime < 0.6) ev.clicked = true;
+      }
     }
     return ev;
   }
@@ -278,7 +346,7 @@ export class GestureController {
   debug() {
     return {
       on: this.on, label: this.label, side: this.hand?.side, grabbing: this.grabbing, paused: this.paused, curls: { ...this.curls },
-      fingers: { ...this.fingerState }, pointer: this.pointer, pinched: this.pinched,
+      fingers: { ...this.fingerState }, pointer: this.pointer, pinched: this.pinched, zooming: this.zooming, zoom: this.zoom,
     };
   }
 }
