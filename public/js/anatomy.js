@@ -97,6 +97,26 @@ function textSprite(text, { size = 100, color = '#e8fbff', glow = '#00d0ff', w =
   return s;
 }
 
+/**
+ * Centre and radius of the bulk of a mesh (2nd-98th percentile on each axis),
+ * so a few stray bits (e.g. vessels leaving an organ) don't make it look huge.
+ */
+function robustBounds(geometry) {
+  const a = geometry.attributes.position.array;
+  const lo = [];
+  const hi = [];
+  for (let k = 0; k < 3; k++) {
+    const v = [];
+    for (let i = k; i < a.length; i += 3) v.push(a[i]);
+    v.sort((m, n) => m - n);
+    lo.push(v[Math.floor(v.length * 0.02)]);
+    hi.push(v[Math.floor(v.length * 0.98)]);
+  }
+  const center = new THREE.Vector3((lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2);
+  const radius = Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) / 2;
+  return { center, radius };
+}
+
 // Body view frames the upper body (pelvis to top of head, in metres) — where the
 // organs are — so they're big enough to touch.
 const FRAME_BOTTOM = 0.74;
@@ -139,7 +159,7 @@ export class Anatomy {
           : id === 'brain' ? organMaterial(color, 0.02, 0.3) // many overlapping folds
           : organMaterial(color, 0.05, 0.55);
         o.material = mat;
-        this.parts[id] = { mesh: o, mat, center: o.geometry.boundingSphere.center.clone(), radius: o.geometry.boundingSphere.radius };
+        this.parts[id] = { mesh: o, mat, ...robustBounds(o.geometry) };
       });
       this.body.add(gltf.scene);
     }, undefined, (e) => console.error('Anatomy model failed to load:', e));

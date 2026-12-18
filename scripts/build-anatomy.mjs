@@ -15,6 +15,8 @@ import path from 'node:path';
 import { Document, NodeIO } from '@gltf-transform/core';
 import { weld, simplify, dedup, prune } from '@gltf-transform/functions';
 import { MeshoptSimplifier } from 'meshoptimizer';
+import * as THREE from 'three';
+import { ConvexGeometry } from 'three/addons/geometries/ConvexGeometry.js';
 
 const [listDir, objDir] = process.argv.slice(2);
 if (!listDir || !objDir) {
@@ -24,11 +26,16 @@ if (!listDir || !objDir) {
 
 // id, BodyParts3D concept names (merged), display colour, triangle budget
 const ORGANS = [
-  { id: 'skin', names: ['skin'], color: [0.3, 0.85, 1.0], tris: 24000 },
+  // The external genitals are smoothed away (mannequin-like) for a school setting.
+  { id: 'skin', names: ['skin'], color: [0.3, 0.85, 1.0], tris: 24000,
+    fair: { center: [0, 0.71, 0.12], radii: [0.075, 0.12, 0.12], iters: 400 } },
   { id: 'skeleton', names: ['skeletal system'], color: [0.9, 0.9, 0.82], tris: 30000 },
   { id: 'brain', names: ['brain'], color: [1.0, 0.62, 0.75], tris: 18000 },
   { id: 'heart', names: ['heart'], color: [1.0, 0.22, 0.3], tris: 14000 },
-  { id: 'lungs', names: ['right lung', 'left lung'], color: [1.0, 0.55, 0.65], tris: 14000 },
+  // BodyParts3D's lungs are only the airway tree and vessels (no outer surface),
+  // so each lobe also gets a shell wrapped around its branches (see lobeShells).
+  { id: 'lungs', names: ['right lung', 'left lung'], color: [1.0, 0.55, 0.65], tris: 16000,
+    shells: [['right lung'], ['left lung']] },
   { id: 'trachea', names: ['trachea'], color: [0.75, 0.85, 1.0], tris: 2500 },
   { id: 'esophagus', names: ['esophagus'], color: [0.95, 0.6, 0.45], tris: 600 },
   { id: 'liver', names: ['liver'], color: [0.75, 0.25, 0.2], tris: 9000 },
@@ -61,6 +68,83 @@ function addObj(file, acc) {
   }
 }
 
+/**
+ * Lung surface stand-in: for each lung, the convex hull of its airway/vessel
+ * branches, pushed out a little (the branches stop short of the lung's edge).
+ * Appended to acc as extra triangles.
+ */
+function lobeShells(groups, acc, grow = 1.08) {
+  for (const group of groups) {
+    const lobe = group.join(' + ');
+    const tmp = { pos: [], idx: [] };
+    for (const fj of new Set(group.flatMap((g) => [...(files[g] || [])]))) {
+      const f = path.join(objDir, `${fj}.obj`);
+      if (fs.existsSync(f)) addObj(f, tmp);
+    }
+    if (tmp.pos.length < 12) continue;
+    const pts = [];
+    const c = new THREE.Vector3();
+    for (let i = 0; i < tmp.pos.length; i += 3) {
+      const v = new THREE.Vector3(tmp.pos[i], tmp.pos[i + 1], tmp.pos[i + 2]);
+      pts.push(v);
+      c.add(v);
+    }
+    c.divideScalar(pts.length);
+    // Ignore stray branches: keep points within the 2nd-98th percentile on each axis.
+    const lim = ['x', 'y', 'z'].map((ax) => {
+      const v = pts.map((p) => p[ax]).sort((m, n) => m - n);
+      return [v[Math.floor(v.length * 0.02)], v[Math.floor(v.length * 0.98)]];
+    });
+    const kept = pts.filter((p) => ['x', 'y', 'z'].every((ax, k) => p[ax] >= lim[k][0] && p[ax] <= lim[k][1]));
+    for (const v of kept) v.sub(c).multiplyScalar(grow).add(c);
+    const hull = new ConvexGeometry(kept).getAttribute('position').array; // non-indexed triangles
+    const base = acc.pos.length / 3;
+    for (let i = 0; i < hull.length; i++) acc.pos.push(hull[i]);
+    for (let i = 0; i < hull.length / 3; i++) acc.idx.push(base + i);
+    console.log(`  shell: ${lobe} (${hull.length / 9} tris)`);
+  }
+}
+
+/**
+ * Smooth away a region of a mesh: vertices inside the ellipsoid are repeatedly
+ * moved to the average of their neighbours while those outside stay fixed, so
+ * the region relaxes into a smooth membrane spanning its edge.
+ */
+function fairRegion(acc, { center, radii, iters }) {
+  const n = acc.pos.length / 3;
+  const inside = new Uint8Array(n);
+  let count = 0;
+  for (let i = 0; i < n; i++) {
+    let d = 0;
+    for (let k = 0; k < 3; k++) d += ((acc.pos[i * 3 + k] - center[k]) / radii[k]) ** 2;
+    if (d < 1) {
+      inside[i] = 1;
+      count++;
+    }
+  }
+  const nb = new Map();
+  const link = (a, b) => {
+    if (!inside[a]) return;
+    if (!nb.has(a)) nb.set(a, new Set());
+    nb.get(a).add(b);
+  };
+  for (let t = 0; t < acc.idx.length; t += 3) {
+    const [a, b, c] = [acc.idx[t], acc.idx[t + 1], acc.idx[t + 2]];
+    link(a, b); link(a, c); link(b, a); link(b, c); link(c, a); link(c, b);
+  }
+  const list = [...nb.entries()].map(([v, s]) => [v, [...s]]);
+  for (let it = 0; it < iters; it++) {
+    for (const [v, ns] of list) {
+      for (let k = 0; k < 3; k++) {
+        let sum = 0;
+        for (const u of ns) sum += acc.pos[u * 3 + k];
+        acc.pos[v * 3 + k] = sum / ns.length;
+      }
+    }
+  }
+  console.log(`  smoothed ${count} vertices`);
+}
+
 await MeshoptSimplifier.ready;
 const doc = new Document();
 const buffer = doc.createBuffer();
@@ -73,6 +157,8 @@ for (const o of ORGANS) {
     const f = path.join(objDir, `${fj}.obj`);
     if (fs.existsSync(f)) addObj(f, acc);
   }
+  if (o.shells) lobeShells(o.shells, acc);
+  if (o.fair) fairRegion(acc, o.fair);
   if (!acc.idx.length) {
     console.warn(`${o.id}: no meshes found`);
     continue;
