@@ -1,0 +1,176 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 640" width="1280" height="640" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif">
+  <title>How the interactive hologram works</title>
+  <desc>The viewer's hands are seen by the laptop camera. The tracker page in the laptop browser runs the MediaPipe hand model, calibration, and touch or gesture recognition, and sends events through the WebSocket relay in node server.js to the phone. The phone renders the scene in four views under the pyramid, which shows a floating 3D image that the viewer sees and touches.</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#07111a"/>
+      <stop offset="1" stop-color="#04070b"/>
+    </linearGradient>
+    <pattern id="dots" width="22" height="22" patternUnits="userSpaceOnUse">
+      <circle cx="1" cy="1" r="1" fill="#16303d"/>
+    </pattern>
+    <linearGradient id="node" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#132634"/>
+      <stop offset="1" stop-color="#0a141d"/>
+    </linearGradient>
+    <linearGradient id="hot" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#16546a"/>
+      <stop offset="1" stop-color="#0a2633"/>
+    </linearGradient>
+    <radialGradient id="holo" cx="0.5" cy="0.45" r="0.6">
+      <stop offset="0" stop-color="#3fe0ff" stop-opacity="0.55"/>
+      <stop offset="1" stop-color="#3fe0ff" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="glow" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur stdDeviation="3" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 z" fill="#3fe0ff"/>
+    </marker>
+    <marker id="arrowAmber" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 z" fill="#ffb547"/>
+    </marker>
+    <marker id="arrowDim" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 z" fill="#5f7d8c"/>
+    </marker>
+    <style>
+      .grp { fill: rgba(10,18,27,0.55); stroke: #1f3a4b; stroke-width: 1; }
+      .grpTitle { font: 600 12px 'Segoe UI', Arial, sans-serif; letter-spacing: 3px; fill: #9fbfcd; }
+      .grpIdx { font: 600 12px Consolas, 'Courier New', monospace; fill: #3fe0ff; }
+      .n { fill: url(#node); stroke: #24475a; stroke-width: 1.2; }
+      .n.hot { fill: url(#hot); stroke: #3fe0ff; }
+      .t { font: 600 14px 'Segoe UI', Arial, sans-serif; fill: #e6f6fb; letter-spacing: 0.5px; }
+      .s { font: 12px Consolas, 'Courier New', monospace; fill: #8fb3c2; }
+      .lbl { font: 12px Consolas, 'Courier New', monospace; fill: #3fe0ff; }
+      .lblA { font: 12px Consolas, 'Courier New', monospace; fill: #ffb547; }
+      .lblD { font: 11.5px Consolas, 'Courier New', monospace; fill: #5f7d8c; }
+      .flow { fill: none; stroke: #3fe0ff; stroke-width: 1.8; }
+      .flowA { fill: none; stroke: #ffb547; stroke-width: 1.6; stroke-dasharray: 6 5; }
+      .flowD { fill: none; stroke: #5f7d8c; stroke-width: 1.2; stroke-dasharray: 3 4; }
+    </style>
+  </defs>
+
+  <!-- background -->
+  <rect width="1280" height="640" rx="16" fill="url(#bg)"/>
+  <rect width="1280" height="640" rx="16" fill="url(#dots)" opacity="0.7"/>
+  <text x="40" y="44" font-size="20" font-weight="700" letter-spacing="5" fill="#ffffff">HOLO<tspan fill="#3fe0ff">//</tspan>TRACK</text>
+  <text x="248" y="44" class="s" fill="#5f7d8c">how the interactive hologram works</text>
+
+  <!-- ========== VIEWER ========== -->
+  <g transform="translate(40 250)">
+    <rect class="n" x="0" y="0" width="150" height="120" rx="4"/>
+    <!-- simple person + hand -->
+    <circle cx="44" cy="38" r="13" fill="none" stroke="#3fe0ff" stroke-width="1.6"/>
+    <path d="M22 84 q22 -32 44 0" fill="none" stroke="#3fe0ff" stroke-width="1.6"/>
+    <path d="M86 70 v-24 m8 22 v-28 m8 28 v-24 m8 26 v-16 M84 72 q14 18 30 0" fill="none" stroke="#ffb547" stroke-width="1.6" stroke-linecap="round"/>
+    <text x="75" y="106" text-anchor="middle" class="t">Viewer</text>
+  </g>
+  <text x="115" y="392" text-anchor="middle" class="s">fingers &amp; gestures</text>
+
+  <!-- ========== LAPTOP: TRACKER ========== -->
+  <rect class="grp" x="222" y="78" width="372" height="476" rx="6"/>
+  <text x="240" y="104" class="grpIdx">01</text><text x="266" y="104" class="grpTitle">LAPTOP · /tracker (browser)</text>
+
+  <rect class="n" x="246" y="124" width="324" height="58" rx="4"/>
+  <text x="264" y="148" class="t">Webcam(s)</text>
+  <text x="264" y="168" class="s">built-in or USB · up to 3 cameras</text>
+
+  <rect class="n" x="246" y="210" width="324" height="66" rx="4"/>
+  <text x="264" y="234" class="t">MediaPipe hand model</text>
+  <text x="264" y="254" class="s">21 joints per hand · left / right</text>
+  <text x="264" y="268" class="s">brightness boost for dark frames</text>
+
+  <rect class="n" x="246" y="304" width="324" height="66" rx="4"/>
+  <text x="264" y="328" class="t">Calibration</text>
+  <text x="264" y="348" class="s">screen: phone flashes dots, camera finds them</text>
+  <text x="264" y="362" class="s">finger: touch points on a pyramid</text>
+
+  <rect class="n hot" x="246" y="400" width="154" height="78" rx="4"/>
+  <text x="262" y="424" class="t">Touch mode</text>
+  <text x="262" y="444" class="s">3D fingertip</text>
+  <text x="262" y="460" class="s">hits a touch zone</text>
+
+  <rect class="n hot" x="416" y="400" width="154" height="78" rx="4"/>
+  <text x="432" y="424" class="t">Gesture mode</text>
+  <text x="432" y="444" class="s">✌ ☝ 🤏 ✊ poses</text>
+  <text x="432" y="460" class="s">from joint angles</text>
+
+  <path class="flow" d="M408 182 V208" marker-end="url(#arrow)"/>
+  <path class="flow" d="M408 276 V302" marker-end="url(#arrow)"/>
+  <path class="flow" d="M323 370 V398" marker-end="url(#arrow)"/>
+  <path class="flow" d="M493 370 V398" marker-end="url(#arrow)"/>
+  <text x="246" y="530" class="lblD">choose the mode on the tracker page</text>
+
+  <!-- viewer -> webcam -->
+  <path class="flowA" d="M190 290 C 215 290, 215 153, 244 153" marker-end="url(#arrowAmber)"/>
+
+  <!-- ========== LAPTOP: SERVER ========== -->
+  <rect class="grp" x="654" y="78" width="196" height="476" rx="6"/>
+  <text x="672" y="104" class="grpIdx">02</text><text x="698" y="104" class="grpTitle">node server.js</text>
+
+  <rect class="n" x="674" y="124" width="156" height="92" rx="4"/>
+  <text x="690" y="148" class="t">HTTP</text>
+  <text x="690" y="168" class="s">serves the pages</text>
+  <text x="690" y="184" class="s">phone QR code</text>
+  <text x="690" y="200" class="s">debug snapshots</text>
+
+  <rect class="n hot" x="674" y="300" width="156" height="200" rx="4" filter="url(#glow)"/>
+  <text x="690" y="326" class="t">WebSocket</text>
+  <text x="690" y="344" class="t">relay  /ws</text>
+  <text x="690" y="370" class="s">passes every</text>
+  <text x="690" y="386" class="s">message to the</text>
+  <text x="690" y="402" class="s">other side</text>
+  <text x="690" y="430" class="s">same Wi-Fi as</text>
+  <text x="690" y="446" class="s">the phone</text>
+
+  <!-- tracker -> relay : events -->
+  <path class="flow" d="M570 456 H672" marker-end="url(#arrow)"/>
+  <text x="586" y="522" class="lbl">touch · pointer · click</text>
+  <text x="586" y="538" class="lbl">rotate · zoom · pan · reset</text>
+  <!-- calibration <-> relay -->
+  <path class="flowA" d="M572 337 H672" marker-start="url(#arrowAmber)" marker-end="url(#arrowAmber)"/>
+  <text x="584" y="326" class="lblA">calibration</text>
+
+  <!-- ========== PHONE ========== -->
+  <rect class="grp" x="910" y="78" width="330" height="476" rx="6"/>
+  <text x="928" y="104" class="grpIdx">03</text><text x="954" y="104" class="grpTitle">PHONE · / hologram page</text>
+
+  <rect class="n" x="934" y="124" width="282" height="72" rx="4"/>
+  <text x="950" y="148" class="t">3D scene (three.js)</text>
+  <text x="950" y="168" class="s">anatomy · molecules · solar system</text>
+  <text x="950" y="184" class="s">illusions · dinosaurs · ghost …</text>
+
+  <rect class="n" x="934" y="224" width="282" height="72" rx="4"/>
+  <text x="950" y="248" class="t">4-view renderer</text>
+  <text x="950" y="268" class="s">front · right · back · left</text>
+  <text x="950" y="284" class="s">mirrored in a "+" around the tip</text>
+
+  <!-- phone + pyramid illustration -->
+  <g transform="translate(934 324)">
+    <rect class="n" x="0" y="0" width="282" height="150" rx="4"/>
+    <text x="16" y="24" class="t">Pyramid on the phone</text>
+    <text x="16" y="42" class="s">Pepper's ghost reflection</text>
+    <rect x="58" y="126" width="166" height="10" rx="2" fill="#24475a"/>
+    <path d="M141 124 L84 58 H198 Z" fill="rgba(63,224,255,0.06)" stroke="#3fe0ff" stroke-width="1.4"/>
+    <path d="M141 124 V58 M84 58 L141 82 L198 58" stroke="#3fe0ff" stroke-width="0.8" opacity="0.5" fill="none"/>
+    <ellipse cx="141" cy="86" rx="40" ry="30" fill="url(#holo)"/>
+    <circle cx="141" cy="84" r="9" fill="#bff4ff" filter="url(#glow)"/>
+  </g>
+
+  <path class="flow" d="M1075 196 V222" marker-end="url(#arrow)"/>
+  <path class="flow" d="M1075 296 V322" marker-end="url(#arrow)"/>
+
+  <!-- relay -> scene -->
+  <path class="flow" d="M830 390 C 880 390, 880 160, 932 160" marker-end="url(#arrow)"/>
+
+  <!-- server serves pages (dim) -->
+  <path class="flowD" d="M674 140 H596" marker-end="url(#arrowDim)"/>
+  <path class="flowD" d="M830 140 H908" marker-end="url(#arrowDim)"/>
+  <text x="599" y="132" class="lblD">page</text>
+  <text x="840" y="132" class="lblD">page</text>
+
+  <!-- ========== LOOP BACK TO THE VIEWER ========== -->
+  <path class="flowA" d="M1075 476 V590 H115 V372" marker-end="url(#arrowAmber)"/>
+  <text x="640" y="582" text-anchor="middle" class="lblA">the viewer sees a floating 3D image and touches or gestures at it</text>
+</svg>

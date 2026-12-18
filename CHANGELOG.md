@@ -4,6 +4,21 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- **Tracker page redesigned** as the HOLO//TRACK console (dark theme):
+  - A status bar with indicator lights and a clock.
+  - Framed camera feeds with a LIVE marker.
+  - Numbered control panels, a Touch/Gestures switch with a gesture cheat
+    sheet, a terminal-style status line, and styled controls.
+- **On-feed overlays** (status, joint angles, RIGHT/LEFT hand labels) are
+  drawn as console chips, with a targeting reticle on the fingertip.
+- **Phone settings panel** restyled to match.
+- **README**: the ASCII sketch is replaced with a flowchart image
+  (`docs/architecture.svg`).
+
 ## [2.0.0] - 2026-12-18
 
 Gesture control and a set of classroom scenes.
@@ -87,5 +102,6 @@ Tagged `v1-touch`: the touch-only version.
   touch), beating heart (NIH 3D), jet engine with an exploded view, and the
   animated DreamSpace Academy logo.
 
+[Unreleased]: https://github.com/ratheesk/interactive-hologram/compare/v2.0.0...HEAD
 [2.0.0]: https://github.com/ratheesk/interactive-hologram/compare/v1-touch...v2.0.0
 [1.0.0-touch]: https://github.com/ratheesk/interactive-hologram/releases/tag/v1-touch

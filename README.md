@@ -15,20 +15,14 @@ about it.
 *The hologram seen from the tracker's camera: the pyramid stands on the phone,
 which lies flat; the anatomy lesson's x-ray body floats inside it.*
 
-```
-  Laptop                                   Phone (same Wi-Fi)
-  ┌───────────────────────────┐            ┌──────────────────────┐
-  │ node server.js            │  WebSocket │ /  (hologram page)   │
-  │  ├─ serves the pages      │◄──────────►│  4 views in a "+"    │
-  │  └─ relays messages       │            │  under the pyramid   │
-  │ /tracker (in the browser) │            └──────────────────────┘
-  │  ├─ webcam(s)             │
-  │  ├─ MediaPipe hand model  │  touch / pointer / click / rotate /
-  │  └─ calibration, gestures │  zoom / pan messages ───► phone
-  └───────────────────────────┘
-```
+![How it works: the viewer's hands are seen by the laptop camera; the tracker page runs the hand model, calibration and touch or gesture recognition, sends events through the WebSocket relay in node server.js to the phone, which renders four views under the pyramid, showing a floating 3D image](docs/architecture.svg)
 
 ## Features
+
+- **HOLO//TRACK console**: the laptop tracker page is a dark control console
+  with live status lights (server, phone, mode, cameras), framed camera feeds
+  with on-feed status chips, and numbered panels for link, interaction,
+  sensors, calibration and tools.
 
 - **4-view hologram renderer** (three.js) for a pyramid placed tip-down on the
   phone, with adjustable view size, centre gap and mirroring.
@@ -241,6 +235,7 @@ public/
   logo/dsa.svg            DreamSpace Academy logo
   models/                 downloaded models (git-ignored)
 docs/hologram.jpg         README photo
+docs/architecture.svg     README flowchart
 scripts/
   download-model.js       downloads the hand model and heart model
   build-anatomy.mjs       builds anatomy.glb from BodyParts3D

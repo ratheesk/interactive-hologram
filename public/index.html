@@ -14,26 +14,52 @@
 
     #gear, #status { position: fixed; transition: opacity .6s; }
     #gear {
-      top: 12px; right: 12px; width: 40px; height: 40px; border-radius: 50%;
-      border: 1px solid #234; background: #000; color: #4ad; font-size: 22px; line-height: 38px;
+      top: 12px; right: 12px; width: 40px; height: 40px;
+      border: 1px solid #1f3a4b; background: rgba(4, 10, 15, .9); color: #3fe0ff; font-size: 20px; line-height: 38px;
       text-align: center; cursor: pointer; padding: 0;
+      clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 8px 100%, 0 calc(100% - 8px));
     }
-    #status { top: 26px; left: 18px; width: 10px; height: 10px; border-radius: 50%; background: #a33; }
-    #status.ok { background: #2a6; }
+    #status { top: 26px; left: 18px; width: 8px; height: 8px; border-radius: 50%; background: #ff5468; box-shadow: 0 0 8px #ff5468; }
+    #status.ok { background: #46f5a0; box-shadow: 0 0 8px #46f5a0; }
     body.idle #gear, body.idle #status { opacity: 0; }
 
+    /* Settings panel: same console look as the laptop tracker (HOLO//TRACK). */
     #panel {
       position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%);
-      width: min(340px, calc(100vw - 32px)); box-sizing: border-box; padding: 16px;
-      background: rgba(8, 16, 24, .92); border: 1px solid #234; border-radius: 12px;
-      color: #9cd; font: 14px system-ui, sans-serif;
+      width: min(350px, calc(100vw - 32px)); padding: 14px 16px 16px;
+      background: rgba(10, 18, 27, .94); border: 1px solid #1f3a4b;
+      clip-path: polygon(0 0, calc(100% - 14px) 0, 100% 14px, 100% 100%, 0 100%);
+      color: #d4ecf5; font: 13px 'Chakra Petch', 'Bahnschrift', 'Segoe UI', sans-serif;
+      box-sizing: border-box;
     }
     #panel[hidden] { display: none; }
-    #panel label { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin: 10px 0; }
-    #panel input[type=range] { flex: 1; max-width: 170px; }
+    #panel h2 {
+      margin: 0 0 10px; display: flex; gap: 10px; align-items: center;
+      font: 600 11px 'Chakra Petch', 'Bahnschrift', sans-serif; letter-spacing: .24em; text-transform: uppercase; color: #9fbfcd;
+    }
+    #panel h2 b { color: #3fe0ff; font: 500 11px 'IBM Plex Mono', Consolas, monospace; }
+    #panel h2::after { content: ''; flex: 1; height: 1px; background: linear-gradient(90deg, #1f3a4b, transparent); }
+    #panel label {
+      display: flex; justify-content: space-between; align-items: center; gap: 12px; margin: 11px 0;
+      font-size: 11px; letter-spacing: .16em; text-transform: uppercase; color: #9fbfcd;
+    }
+    #panel input[type=range] { flex: 1; max-width: 170px; accent-color: #3fe0ff; }
+    #panel input[type=checkbox] { accent-color: #3fe0ff; width: 16px; height: 16px; }
+    #panel select {
+      appearance: none; max-width: 190px; padding: 7px 28px 7px 9px; border: 1px solid #1f3a4b; border-radius: 0;
+      color: #d4ecf5; font: 12px 'IBM Plex Mono', Consolas, monospace; letter-spacing: 0; text-transform: none;
+      background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M0 0l5 6 5-6z' fill='%233fe0ff'/%3E%3C/svg%3E") no-repeat right 9px center, #030a0f;
+    }
+    #panel select option { background: #07121a; }
     #panel .row { display: flex; gap: 8px; margin-top: 14px; }
-    #panel button { flex: 1; padding: 10px; border-radius: 8px; border: 1px solid #2a4a5a; background: #0d2230; color: #bdf; font: inherit; }
-    #panel p { margin: 0 0 6px; font-size: 12px; color: #678; }
+    #panel button {
+      flex: 1; padding: 10px; border: 1px solid #1f3a4b; color: #d4ecf5;
+      background: linear-gradient(180deg, rgba(20, 38, 52, .8), rgba(9, 18, 26, .9));
+      font: 600 12px 'Chakra Petch', 'Bahnschrift', sans-serif; letter-spacing: .16em; text-transform: uppercase;
+      clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 8px 100%, 0 calc(100% - 8px));
+    }
+    #panel button#close { border-color: #1aa7c4; background: linear-gradient(180deg, rgba(25, 95, 118, .6), rgba(8, 36, 48, .9)); }
+    #panel p { margin: 0 0 6px; font: 11px/1.45 'IBM Plex Mono', Consolas, monospace; color: #5f7d8c; }
 
     #calib { position: fixed; inset: 0; background: #000; z-index: 10; }
     #calib[hidden] { display: none; }
@@ -49,6 +75,7 @@
   <button id="gear" aria-label="Settings">⚙</button>
 
   <div id="panel" hidden>
+    <h2><b>⚙</b>Hologram settings</h2>
     <p>Place the pyramid tip-down on the centre square. Tap the hologram to test a touch.</p>
     <label>View size <input type="range" data-setting="size" min="0.15" max="0.45" step="0.005" /></label>
     <label>Centre gap <input type="range" data-setting="gap" min="0" max="0.4" step="0.005" /></label>

@@ -19,6 +19,60 @@ import { connect } from './net.js';
 import { GestureController } from './gestures.js';
 
 const $ = (id) => document.getElementById(id);
+
+// ---- Camera-feed HUD (same look as the HOLO//TRACK console) ----
+const HUD_FONT = "'Chakra Petch', 'Bahnschrift', 'Segoe UI', sans-serif";
+const HUD_MONO = "'IBM Plex Mono', 'Cascadia Mono', Consolas, monospace";
+const HUD = { green: '#46f5a0', cyan: '#3fe0ff', amber: '#ffb547', yellow: '#ffd84a', ink: '#d4ecf5', muted: '#7f9cab' };
+/**
+ * A console-style chip on a camera feed: dark glass panel with a notched
+ * corner, a coloured accent bar, an optional small tag, then the text.
+ * (x, y) is the top-left corner, or the top-centre with align 'center'.
+ */
+function hudChip(ctx, text, x, y, { size = 28, color = HUD.cyan, tag = '', mono = false, align = 'left' } = {}) {
+  ctx.save();
+  const h = Math.round(size * 1.7);
+  const pad = Math.round(size * 0.6);
+  const bar = Math.max(3, Math.round(size * 0.14));
+  const cut = Math.round(size * 0.45);
+  ctx.font = `500 ${Math.round(size * 0.62)}px ${HUD_MONO}`;
+  const tagW = tag ? ctx.measureText(tag).width + pad * 0.8 : 0;
+  ctx.font = `${mono ? 500 : 600} ${size}px ${mono ? HUD_MONO : HUD_FONT}`;
+  const tw = ctx.measureText(text).width;
+  const w = bar + pad + tagW + tw + pad;
+  const x0 = align === 'center' ? x - w / 2 : x;
+  ctx.beginPath();
+  ctx.moveTo(x0, y);
+  ctx.lineTo(x0 + w - cut, y);
+  ctx.lineTo(x0 + w, y + cut);
+  ctx.lineTo(x0 + w, y + h);
+  ctx.lineTo(x0, y + h);
+  ctx.closePath();
+  ctx.fillStyle = 'rgba(3, 10, 15, 0.8)';
+  ctx.fill();
+  ctx.globalAlpha = 0.55;
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = color;
+  ctx.fillRect(x0, y, bar, h);
+  ctx.textBaseline = 'middle';
+  let tx = x0 + bar + pad;
+  if (tag) {
+    ctx.font = `500 ${Math.round(size * 0.62)}px ${HUD_MONO}`;
+    ctx.fillStyle = HUD.muted;
+    ctx.fillText(tag, tx, y + h / 2 + 1);
+    tx += tagW;
+  }
+  ctx.font = `${mono ? 500 : 600} ${size}px ${mono ? HUD_MONO : HUD_FONT}`;
+  ctx.shadowColor = color;
+  ctx.shadowBlur = size * 0.4;
+  ctx.fillStyle = color;
+  ctx.fillText(text, tx, y + h / 2 + 1);
+  ctx.restore();
+  return h;
+}
 const grab = document.createElement('canvas');
 const gctx = grab.getContext('2d', { willReadFrequently: true });
 
@@ -471,16 +525,8 @@ class Cam {
       octx.arc(h.x, h.y, 12, 0, Math.PI * 2);
       octx.stroke();
       const wx = h.lm[0].x * W;
-      const wy = h.lm[0].y * H + 34;
-      const text = h.side === 'right' ? 'RIGHT' : 'LEFT';
-      octx.font = 'bold 28px system-ui';
-      const tw = octx.measureText(text).width;
-      octx.fillStyle = 'rgba(0,0,0,0.6)';
-      octx.fillRect(wx - tw / 2 - 10, wy - 26, tw + 20, 36);
-      octx.fillStyle = `rgb(${sideCol})`;
-      octx.textAlign = 'center';
-      octx.fillText(text, wx, wy);
-      octx.textAlign = 'start';
+      const wy = h.lm[0].y * H + 16;
+      hudChip(octx, h.side === 'right' ? 'RIGHT' : 'LEFT', wx, wy, { size: 22, tag: 'HAND', color: h.side === 'right' ? HUD.green : HUD.amber, align: 'center' });
     }
 
     const boost = this.boost > 1.15 ? ` · brightened ×${this.boost.toFixed(1)} for hands` : '';
@@ -1205,11 +1251,26 @@ function drawAll() {
     if (h) {
       // Ring around the followed hand's index fingertip.
       const tip = h.lm[8];
-      ctx.strokeStyle = gestures.on ? (gestures.pinched ? '#ffdd33' : '#33ff99') : '#ffffff';
-      ctx.lineWidth = 5;
+      const tx = tip.x * cam.W;
+      const ty = tip.y * cam.H;
+      const r = gestures.pinched ? 14 : 22;
+      ctx.save();
+      ctx.strokeStyle = gestures.on ? (gestures.pinched ? HUD.yellow : HUD.green) : HUD.ink;
+      ctx.shadowColor = ctx.strokeStyle;
+      ctx.shadowBlur = 12;
+      ctx.lineWidth = 4;
       ctx.beginPath();
-      ctx.arc(tip.x * cam.W, tip.y * cam.H, gestures.pinched ? 14 : 22, 0, Math.PI * 2);
+      ctx.arc(tx, ty, r, 0, Math.PI * 2);
       ctx.stroke();
+      // Targeting ticks.
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        ctx.moveTo(tx + dx * (r + 6), ty + dy * (r + 6));
+        ctx.lineTo(tx + dx * (r + 16), ty + dy * (r + 16));
+      }
+      ctx.stroke();
+      ctx.restore();
     }
     const msg = gestures.on
       ? (gestures.resetting ? (gestures.resetLatched ? '✌✌ VIEW RESET' : 'Hold ✌✌ … resetting the view')
@@ -1220,19 +1281,18 @@ function drawAll() {
         : gestures.paused ? 'PAUSED  ·  ✌ = rotate again  ·  ✊ = turn  ·  pinch = click'
         : 'CONTROL ON  ·  ✊ = turn  ·  pinch = click  ·  left ✊/✌ + pinch = zoom in/out  ·  3 fingers = stop')
       : (h ? (gestures.vTime > 0 ? 'Hold ✌ … starting' : 'Hold ✌ to start') : 'No hand in view');
+    const color = !gestures.on ? HUD.ink
+      : gestures.resetting || gestures.modifier ? HUD.cyan
+      : gestures.grabbing || gestures.paused ? HUD.amber
+      : gestures.pinched ? HUD.yellow
+      : HUD.green;
+    const tag = !gestures.on ? 'STANDBY' : gestures.paused && !gestures.grabbing ? 'PAUSED' : 'CONTROL';
+    const shown = msg.replace(/^PAUSED\s+·\s+/, '').replace(/^CONTROL ON\s+·\s+/, '');
+    const hh = hudChip(ctx, shown, 18, 18, { size: 28, color, tag });
     if (h) {
       const c = gestures.curls;
-      ctx.font = '22px ui-monospace, monospace';
-      ctx.fillStyle = 'rgba(0,0,0,0.55)';
-      ctx.fillRect(16, 76, 470, 34);
-      ctx.fillStyle = '#bdf';
-      ctx.fillText(`bend° I${c.index} M${c.middle} R${c.ring} P${c.pinky}  → ${gestures.label}`, 26, 100);
+      hudChip(ctx, `I${c.index} M${c.middle} R${c.ring} P${c.pinky} → ${gestures.label}`, 18, 18 + hh + 8, { size: 18, color: HUD.cyan, tag: 'BEND°', mono: true });
     }
-    ctx.font = 'bold 34px system-ui';
-    ctx.fillStyle = 'rgba(0,0,0,0.55)';
-    ctx.fillRect(16, 16, ctx.measureText(msg).width + 28, 52);
-    ctx.fillStyle = gestures.on ? '#33ff99' : '#ffffff';
-    ctx.fillText(msg, 30, 54);
   }
   const calibrated = cams.filter((c) => c.calib).length;
   let trackText;

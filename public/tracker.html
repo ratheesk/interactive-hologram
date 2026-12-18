@@ -3,95 +3,745 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Hologram Tracker</title>
+  <title>HOLO//TRACK · Hologram tracker</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet" />
   <style>
-    body { margin: 0; background: #05090d; color: #9cd; font: 14px system-ui, sans-serif; display: flex; gap: 20px; padding: 20px; box-sizing: border-box; height: 100vh; overflow: hidden; }
-    /* Camera views and sidebar each scroll on their own. */
-    #cams { flex: 1; display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 12px; align-content: start; overflow-y: auto; min-height: 0; }
-    .camwrap { position: relative; }
-    .camwrap video, .camwrap canvas { width: 100%; display: block; border-radius: 10px; }
-    .camwrap canvas { position: absolute; inset: 0; }
-    .camtag { position: absolute; left: 8px; bottom: 8px; padding: 3px 8px; border-radius: 6px; background: rgba(0,0,0,.6); font-size: 12px; color: #bdf; }
+    /* ------------------------------------------------------------------
+       HOLO//TRACK: a dark instrument console for the hologram tracker.
+       All ids used by /js/tracker.js are kept; only the presentation changed.
+       ------------------------------------------------------------------ */
+    :root {
+      --bg: #04070b;
+      --bg-2: #08111a;
+      --panel: rgba(10, 18, 27, 0.78);
+      --panel-hi: rgba(16, 30, 43, 0.9);
+      --line: #142431;
+      --line-2: #1f3a4b;
+      --ink: #d4ecf5;
+      --ink-2: #9fbfcd;
+      --muted: #5f7d8c;
+      --cyan: #3fe0ff;
+      --cyan-2: #1aa7c4;
+      --cyan-glow: rgba(63, 224, 255, 0.16);
+      --green: #46f5a0;
+      --amber: #ffb547;
+      --red: #ff5468;
+      --display: 'Chakra Petch', 'Bahnschrift', 'Segoe UI', sans-serif;
+      --mono: 'IBM Plex Mono', 'Cascadia Mono', Consolas, monospace;
+      --cut: 12px;
+    }
+    * { box-sizing: border-box; }
+    html, body { height: 100%; }
+    body {
+      margin: 0;
+      color: var(--ink);
+      font: 14px/1.45 var(--display);
+      background:
+        radial-gradient(900px 500px at 12% -10%, rgba(63, 224, 255, 0.09), transparent 60%),
+        radial-gradient(700px 600px at 110% 110%, rgba(255, 181, 71, 0.05), transparent 60%),
+        radial-gradient(circle at 1px 1px, rgba(120, 180, 210, 0.09) 1px, transparent 1.4px) 0 0 / 22px 22px,
+        var(--bg);
+      display: grid;
+      grid-template-rows: auto 1fr;
+      overflow: hidden;
+    }
+    /* CRT scanlines + vignette, above everything, never in the way. */
+    body::after {
+      content: '';
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 200;
+      background:
+        repeating-linear-gradient(to bottom, rgba(255, 255, 255, 0.018) 0 1px, transparent 1px 3px),
+        radial-gradient(ellipse at center, transparent 55%, rgba(0, 0, 0, 0.55));
+    }
+    ::selection { background: var(--cyan); color: #001018; }
+
+    /* ---------- Top status bar ---------- */
+    .topbar {
+      display: flex;
+      align-items: center;
+      gap: 22px;
+      padding: 12px 22px;
+      border-bottom: 1px solid var(--line);
+      background: linear-gradient(to bottom, rgba(8, 17, 26, 0.95), rgba(4, 7, 11, 0.7));
+      position: relative;
+    }
+    .topbar::after {
+      /* thin cyan sweep under the bar */
+      content: '';
+      position: absolute;
+      left: 0; right: 0; bottom: -1px; height: 1px;
+      background: linear-gradient(90deg, transparent, var(--cyan) 20%, transparent 40%);
+      background-size: 250% 100%;
+      animation: sweep 6s linear infinite;
+      opacity: 0.7;
+    }
+    @keyframes sweep { from { background-position: 150% 0; } to { background-position: -100% 0; } }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .brand svg { width: 34px; height: 34px; filter: drop-shadow(0 0 8px var(--cyan-glow)); }
+    .brand h1 {
+      margin: 0;
+      font-size: 19px;
+      font-weight: 700;
+      letter-spacing: 0.22em;
+      color: #fff;
+    }
+    .brand h1 b { color: var(--cyan); font-weight: 700; }
+    .brand small {
+      display: block;
+      font: 500 10.5px var(--mono);
+      letter-spacing: 0.14em;
+      color: var(--muted);
+      text-transform: uppercase;
+    }
+    .telemetry { display: flex; gap: 8px; margin-left: auto; flex-wrap: wrap; }
+    .pill {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      padding: 6px 12px 6px 10px;
+      border: 1px solid var(--line-2);
+      background: rgba(6, 14, 21, 0.8);
+      font: 500 11.5px var(--mono);
+      color: var(--ink-2);
+      letter-spacing: 0.04em;
+      clip-path: polygon(0 0, calc(100% - 7px) 0, 100% 7px, 100% 100%, 7px 100%, 0 calc(100% - 7px));
+    }
+    .pill .k { color: var(--muted); letter-spacing: 0.14em; text-transform: uppercase; font-size: 10px; }
+    .led {
+      width: 8px; height: 8px; border-radius: 50%;
+      background: #3a4954;
+      box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+      flex-shrink: 0;
+    }
+    .led.on { background: var(--green); box-shadow: 0 0 10px var(--green); animation: pulse 2.4s ease-in-out infinite; }
+    .led.warn { background: var(--amber); box-shadow: 0 0 10px var(--amber); }
+    .led.off { background: var(--red); box-shadow: 0 0 10px var(--red); }
+    .led.cyan { background: var(--cyan); box-shadow: 0 0 10px var(--cyan); }
+    @keyframes pulse { 50% { opacity: 0.45; } }
+    #clock { font: 500 13px var(--mono); color: var(--cyan); letter-spacing: 0.1em; min-width: 72px; text-align: right; }
+
+    /* ---------- Main layout ---------- */
+    main {
+      display: grid;
+      grid-template-columns: 1fr 360px;
+      gap: 18px;
+      padding: 18px 22px 22px;
+      min-height: 0;
+    }
+    .stage { display: flex; flex-direction: column; min-height: 0; }
+    .stage-head, .panel-head {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font: 600 11px var(--display);
+      letter-spacing: 0.24em;
+      text-transform: uppercase;
+      color: var(--ink-2);
+    }
+    .stage-head { margin-bottom: 12px; }
+    .stage-head::after, .panel-head::after {
+      content: '';
+      flex: 1;
+      height: 1px;
+      background: linear-gradient(90deg, var(--line-2), transparent);
+    }
+    .idx { font: 500 11px var(--mono); color: var(--cyan); letter-spacing: 0.05em; }
+    .stage-head .count { font: 500 11px var(--mono); color: var(--muted); letter-spacing: 0.08em; order: 3; }
+
+    /* Camera viewports (built by tracker.js as .camwrap > video + canvas + .camtag). */
+    #cams {
+      flex: 1;
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(420px, 1fr));
+      gap: 14px;
+      align-content: start;
+      overflow-y: auto;
+      min-height: 0;
+      padding-right: 4px;
+    }
+    .camwrap {
+      position: relative;
+      border: 1px solid var(--line-2);
+      background: #000;
+      padding: 6px;
+      animation: rise 0.6s ease both;
+    }
+    .camwrap video, .camwrap canvas { width: 100%; display: block; }
+    .camwrap canvas { position: absolute; inset: 6px; width: calc(100% - 12px); }
+    .camwrap::before {
+      /* corner brackets */
+      content: '';
+      position: absolute;
+      inset: -1px;
+      pointer-events: none;
+      z-index: 3;
+      --b: 2px; --l: 18px; --c: var(--cyan);
+      background:
+        linear-gradient(var(--c), var(--c)) top left / var(--l) var(--b),
+        linear-gradient(var(--c), var(--c)) top left / var(--b) var(--l),
+        linear-gradient(var(--c), var(--c)) top right / var(--l) var(--b),
+        linear-gradient(var(--c), var(--c)) top right / var(--b) var(--l),
+        linear-gradient(var(--c), var(--c)) bottom left / var(--l) var(--b),
+        linear-gradient(var(--c), var(--c)) bottom left / var(--b) var(--l),
+        linear-gradient(var(--c), var(--c)) bottom right / var(--l) var(--b),
+        linear-gradient(var(--c), var(--c)) bottom right / var(--b) var(--l);
+      background-repeat: no-repeat;
+      filter: drop-shadow(0 0 4px var(--cyan-glow));
+    }
+    .camwrap::after {
+      content: 'LIVE';
+      position: absolute;
+      top: 14px; right: 16px;
+      z-index: 3;
+      padding: 2px 8px 2px 18px;
+      font: 500 10px var(--mono);
+      letter-spacing: 0.2em;
+      color: #ffd3d8;
+      background:
+        radial-gradient(circle at 8px 50%, var(--red) 3.2px, transparent 4px),
+        rgba(0, 0, 0, 0.55);
+      animation: live 1.4s steps(2, jump-none) infinite;
+    }
+    @keyframes live { 50% { background: radial-gradient(circle at 8px 50%, rgba(255, 84, 104, 0.25) 3.2px, transparent 4px), rgba(0, 0, 0, 0.55); } }
+    .camtag {
+      position: absolute;
+      left: 14px; bottom: 14px;
+      z-index: 3;
+      max-width: calc(100% - 28px);
+      padding: 4px 10px;
+      border-left: 2px solid var(--cyan);
+      background: rgba(2, 8, 12, 0.78);
+      font: 500 11px var(--mono);
+      color: var(--ink);
+      letter-spacing: 0.03em;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* ---------- Control rail ---------- */
+    aside {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      overflow-y: auto;
+      min-height: 0;
+      padding-right: 4px;
+    }
     aside > * { flex-shrink: 0; }
-    aside { width: 300px; flex-shrink: 0; display: flex; flex-direction: column; gap: 14px; overflow-y: auto; min-height: 0; padding-right: 6px; }
-    h1 { font-size: 18px; margin: 0; color: #cef; font-weight: 600; }
-    .meta { font-size: 12px; color: #678; display: flex; gap: 10px; }
-    #status { padding: 10px 12px; border-radius: 8px; background: #0d1a24; line-height: 1.4; }
-    #status.ok { background: #0d2a1c; color: #8eb; }
-    #status.err { background: #2a1010; color: #f99; }
-    button { padding: 10px 14px; border-radius: 8px; border: 1px solid #2a4a5a; background: #0d2230; color: #bdf; font: inherit; cursor: pointer; text-align: left; }
-    button:disabled { opacity: .5; cursor: default; }
-    button small { display: block; color: #678; margin-top: 2px; }
-    label { display: flex; align-items: center; gap: 8px; }
-    ol { margin: 0; padding-left: 18px; color: #789; font-size: 13px; line-height: 1.5; }
-    #calibInfo { font-size: 12px; color: #678; }
-    #qrModal { position: fixed; inset: 0; background: rgba(0,0,0,.75); display: flex; align-items: center; justify-content: center; z-index: 100; }
-    #qrModal[hidden] { display: none; }
-    .qrbox { background: #0d1a24; border: 1px solid #2a4a5a; border-radius: 14px; padding: 24px; display: flex; flex-direction: column; align-items: center; gap: 12px; color: #bdf; }
-    .qrbox h2 { margin: 0; font-size: 18px; color: #cef; }
-    .qrbox img { width: 300px; height: 300px; background: #fff; border-radius: 8px; }
-    #qrUrl { font: 16px ui-monospace, monospace; color: #fff; }
-    .campicks { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; font-size: 13px; }
-    #framing { padding: 10px 12px; border-radius: 8px; background: #2a2008; color: #fd8; line-height: 1.4; }
+    .panel {
+      position: relative;
+      padding: 13px 14px 14px;
+      background: var(--panel);
+      border: 1px solid var(--line);
+      clip-path: polygon(0 0, calc(100% - var(--cut)) 0, 100% var(--cut), 100% 100%, 0 100%);
+      backdrop-filter: blur(6px);
+      animation: rise 0.55s ease both;
+      animation-delay: calc(var(--i, 0) * 70ms + 80ms);
+    }
+    .panel::before {
+      /* the cut corner gets an accent edge */
+      content: '';
+      position: absolute;
+      top: 0; right: 0;
+      width: calc(var(--cut) * 1.42); height: 1px;
+      background: var(--cyan-2);
+      transform-origin: right top;
+      transform: rotate(45deg) translate(0, -1px);
+      opacity: 0.8;
+    }
+    .panel-head { margin-bottom: 11px; }
+    @keyframes rise { from { opacity: 0; transform: translateY(8px); } }
+
+    /* Status: a terminal readout. tracker.js sets className to '', 'ok' or 'err'. */
+    #status {
+      position: relative;
+      padding: 10px 12px 10px 26px;
+      border-left: 2px solid var(--cyan);
+      background: rgba(2, 10, 15, 0.85);
+      font: 12.5px/1.5 var(--mono);
+      color: var(--ink);
+      min-height: 44px;
+    }
+    #status::before { content: '›'; position: absolute; left: 11px; top: 9px; color: var(--cyan); }
+    #status::after {
+      content: '';
+      display: inline-block;
+      width: 7px; height: 13px;
+      margin-left: 4px;
+      vertical-align: -2px;
+      background: var(--cyan);
+      animation: caret 1s steps(2, jump-none) infinite;
+    }
+    @keyframes caret { 50% { opacity: 0; } }
+    #status.ok { border-color: var(--green); color: #c9ffe4; }
+    #status.ok::before, #status.ok::after { color: var(--green); background-color: transparent; }
+    #status.ok::after { background: var(--green); }
+    #status.err { border-color: var(--red); color: #ffd0d6; background: rgba(40, 6, 12, 0.6); }
+    #status.err::before { color: var(--red); }
+    #status.err::after { background: var(--red); }
+
+    /* Buttons */
+    button {
+      font: inherit;
+      color: inherit;
+      cursor: pointer;
+    }
+    .btn {
+      position: relative;
+      display: block;
+      width: 100%;
+      padding: 10px 14px 10px 14px;
+      text-align: left;
+      border: 1px solid var(--line-2);
+      background: linear-gradient(180deg, rgba(20, 38, 52, 0.75), rgba(9, 18, 26, 0.85));
+      color: var(--ink);
+      font: 600 12.5px var(--display);
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      clip-path: polygon(0 0, calc(100% - 9px) 0, 100% 9px, 100% 100%, 9px 100%, 0 calc(100% - 9px));
+      transition: border-color 0.18s, box-shadow 0.18s, background 0.18s, transform 0.08s;
+    }
+    .btn small {
+      display: block;
+      margin-top: 3px;
+      font: 400 11px/1.35 var(--mono);
+      letter-spacing: 0.01em;
+      text-transform: none;
+      color: var(--muted);
+    }
+    .btn .key {
+      float: right;
+      font: 500 10.5px var(--mono);
+      color: var(--cyan);
+      letter-spacing: 0.08em;
+      opacity: 0.85;
+    }
+    .btn:hover:not(:disabled) {
+      border-color: var(--cyan-2);
+      background: linear-gradient(180deg, rgba(26, 60, 78, 0.85), rgba(10, 24, 34, 0.9));
+      box-shadow: inset 0 0 0 1px rgba(63, 224, 255, 0.18), 0 0 22px var(--cyan-glow);
+    }
+    .btn:active:not(:disabled) { transform: translateY(1px); }
+    .btn:focus-visible { outline: 1px solid var(--cyan); outline-offset: 2px; }
+    .btn.primary {
+      border-color: var(--cyan-2);
+      background: linear-gradient(180deg, rgba(25, 95, 118, 0.55), rgba(8, 36, 48, 0.9));
+    }
+    .btn.primary small { color: var(--ink-2); }
+    .btn:disabled {
+      cursor: progress;
+      color: var(--muted);
+      background: repeating-linear-gradient(-45deg, rgba(63, 224, 255, 0.06) 0 8px, transparent 8px 16px), rgba(8, 16, 23, 0.9);
+      background-size: 22.6px 22.6px;
+      animation: busy 0.9s linear infinite;
+    }
+    .btn:disabled .key::after { content: ' · BUSY'; color: var(--amber); }
+    @keyframes busy { to { background-position: 22.6px 0; } }
+    .stack { display: grid; gap: 8px; }
+
+    /* Fields */
+    .field {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      align-items: center;
+      gap: 8px 10px;
+      font: 500 11px var(--display);
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      color: var(--ink-2);
+    }
+    .field > :last-child { grid-column: 1 / -1; }
+    select {
+      appearance: none;
+      width: 100%;
+      padding: 8px 34px 8px 11px;
+      border: 1px solid var(--line-2);
+      border-radius: 0;
+      color: var(--ink);
+      font: 12px var(--mono);
+      letter-spacing: 0;
+      text-transform: none;
+      background:
+        url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M0 0l5 6 5-6z' fill='%233fe0ff'/%3E%3C/svg%3E") no-repeat right 12px center,
+        rgba(3, 10, 15, 0.9);
+      cursor: pointer;
+    }
+    select:hover, select:focus { border-color: var(--cyan-2); outline: none; }
+    option { background: #07121a; color: var(--ink); }
+    input[type=range] {
+      appearance: none;
+      width: 100%;
+      height: 18px;
+      background: transparent;
+      cursor: pointer;
+    }
+    input[type=range]::-webkit-slider-runnable-track {
+      height: 2px;
+      background: linear-gradient(90deg, var(--cyan) var(--fill, 30%), var(--line-2) var(--fill, 30%));
+    }
+    input[type=range]::-webkit-slider-thumb {
+      appearance: none;
+      width: 12px; height: 12px;
+      margin-top: -5px;
+      background: #001018;
+      border: 2px solid var(--cyan);
+      transform: rotate(45deg);
+      box-shadow: 0 0 10px var(--cyan-glow);
+    }
+    input[type=range]::-moz-range-track { height: 2px; background: var(--line-2); }
+    input[type=range]::-moz-range-progress { height: 2px; background: var(--cyan); }
+    input[type=range]::-moz-range-thumb { width: 10px; height: 10px; border: 2px solid var(--cyan); background: #001018; border-radius: 0; transform: rotate(45deg); }
+    .readout { font: 500 12px var(--mono); color: var(--cyan); letter-spacing: 0.04em; }
+
+    /* Interaction mode: a segmented switch driving the (hidden) #mode select. */
+    .seg {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      border: 1px solid var(--line-2);
+      background: rgba(3, 10, 15, 0.9);
+      padding: 3px;
+      gap: 3px;
+    }
+    .seg button {
+      padding: 9px 8px;
+      border: 0;
+      background: transparent;
+      color: var(--muted);
+      font: 600 12px var(--display);
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      transition: color 0.2s, background 0.2s, box-shadow 0.2s;
+    }
+    .seg button:hover { color: var(--ink); }
+    .seg button[aria-pressed='true'] {
+      color: #001018;
+      background: var(--cyan);
+      box-shadow: 0 0 18px var(--cyan-glow);
+    }
+    .visually-hidden { position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+    .cheats {
+      display: grid;
+      grid-template-columns: auto 1fr;
+      gap: 4px 10px;
+      margin-top: 11px;
+      font: 11.5px/1.5 var(--mono);
+      color: var(--ink-2);
+    }
+    .cheats dt { color: var(--cyan); white-space: nowrap; }
+    .cheats dd { margin: 0; }
+    .cheats .hand { grid-column: 1 / -1; margin-top: 4px; font: 600 10px var(--display); letter-spacing: 0.22em; color: var(--muted); text-transform: uppercase; }
+    .cheats[hidden] { display: none; }
+
+    /* Camera picks (built by tracker.js: label > input[checkbox] + text + select) */
+    .campicks { display: grid; gap: 6px; font: 12px var(--mono); color: var(--ink); }
+    .campicks label {
+      display: grid;
+      grid-template-columns: auto 1fr auto;
+      align-items: center;
+      gap: 9px;
+      padding: 7px 8px;
+      border: 1px solid var(--line);
+      background: rgba(3, 10, 15, 0.7);
+    }
+    .campicks select { width: auto; padding: 5px 26px 5px 8px; font-size: 11px; background-position: right 8px center, 0 0; }
+    input[type=checkbox] {
+      appearance: none;
+      width: 14px; height: 14px;
+      margin: 0;
+      border: 1px solid var(--cyan-2);
+      background: #02080c;
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+    }
+    input[type=checkbox]:checked { background: var(--cyan); box-shadow: 0 0 10px var(--cyan-glow); }
+    input[type=checkbox]:checked::after { content: ''; width: 6px; height: 6px; background: #001018; }
+    .hint { font: 11px/1.45 var(--mono); color: var(--muted); }
+
+    /* Procedure (collapsible) */
+    details {
+      border: 1px solid var(--line);
+      background: rgba(3, 10, 15, 0.6);
+      margin-bottom: 10px;
+    }
+    summary {
+      padding: 8px 11px;
+      cursor: pointer;
+      list-style: none;
+      font: 600 11px var(--display);
+      letter-spacing: 0.2em;
+      text-transform: uppercase;
+      color: var(--ink-2);
+    }
+    summary::-webkit-details-marker { display: none; }
+    summary::before { content: '+'; display: inline-block; width: 16px; color: var(--cyan); font-family: var(--mono); }
+    details[open] summary::before { content: '–'; }
+    ol {
+      margin: 0;
+      padding: 0 12px 10px 32px;
+      font: 11.5px/1.55 var(--mono);
+      color: var(--ink-2);
+    }
+    ol li::marker { color: var(--cyan); }
+    ol b { color: var(--ink); font-weight: 500; }
+
+    #calibInfo { font: 11px/1.5 var(--mono); color: var(--muted); }
+    #framing {
+      padding: 9px 11px;
+      border-left: 2px solid var(--amber);
+      background: rgba(40, 26, 4, 0.55);
+      color: #ffd99a;
+      font: 12px/1.45 var(--mono);
+    }
     #framing[hidden] { display: none; }
+
+    /* ---------- QR modal ---------- */
+    #qrModal {
+      position: fixed;
+      inset: 0;
+      z-index: 100;
+      display: grid;
+      place-items: center;
+      background: rgba(1, 4, 7, 0.82);
+      backdrop-filter: blur(4px);
+    }
+    #qrModal[hidden] { display: none; }
+    .qrbox {
+      position: relative;
+      width: min(420px, calc(100vw - 40px));
+      padding: 22px 24px 20px;
+      background: var(--panel-hi);
+      border: 1px solid var(--line-2);
+      clip-path: polygon(0 0, calc(100% - 18px) 0, 100% 18px, 100% 100%, 18px 100%, 0 calc(100% - 18px));
+      display: grid;
+      justify-items: center;
+      gap: 12px;
+      animation: rise 0.3s ease both;
+    }
+    .qrbox h2 {
+      margin: 0;
+      justify-self: stretch;
+      font: 600 12px var(--display);
+      letter-spacing: 0.24em;
+      text-transform: uppercase;
+      color: var(--ink-2);
+      display: flex; gap: 10px; align-items: center;
+    }
+    .qrbox h2::after { content: ''; flex: 1; height: 1px; background: linear-gradient(90deg, var(--line-2), transparent); }
+    .qrframe { position: relative; padding: 12px; background: #fff; box-shadow: 0 0 0 1px var(--cyan-2), 0 0 40px var(--cyan-glow); }
+    .qrbox img { display: block; width: 270px; height: 270px; }
+    #qrUrl { font: 500 15px var(--mono); color: var(--cyan); text-align: center; word-break: break-all; }
+    .qrbox .hint { text-align: center; }
+    .qrbox .btn { width: auto; min-width: 140px; text-align: center; }
+
+    /* Scrollbars */
+    * { scrollbar-width: thin; scrollbar-color: var(--line-2) transparent; }
+    ::-webkit-scrollbar { width: 8px; }
+    ::-webkit-scrollbar-thumb { background: var(--line-2); }
+
+    @media (max-width: 1100px) {
+      main { grid-template-columns: 1fr 320px; }
+      .telemetry .pill.opt { display: none; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { animation: none !important; transition: none !important; }
+    }
   </style>
 </head>
 <body>
-  <div id="cams"></div>
-  <aside>
-    <h1>Hologram tracker</h1>
-    <div class="meta"><span id="net">connecting…</span><span id="phone">no phone</span></div>
-    <button id="qrBtn">📱 Phone QR code<small>Scan with the phone (same Wi-Fi) to open the hologram</small></button>
-    <div id="status">Starting…</div>
-    <label><b style="color:#cef">Interaction</b>
-      <select id="mode">
-        <option value="touch">Touch (finger in the pyramid)</option>
-        <option value="gesture">Gestures (right ✌ start · 3 fingers stop · pinch = click · ✊ = turn)</option>
-      </select>
-    </label>
-    <div><b style="color:#cef">Cameras</b> <small style="color:#678">(each view is labelled with its camera's name)</small><div id="camPicks" class="campicks"></div></div>
-    <ol>
-      <li>Open the hologram page on the phone, put the pyramid on it.</li>
-      <li>Place each camera where it sees the hologram (about level with it). With two cameras, put them ~90° apart around the pyramid for true 3D touch.</li>
-      <li>Keep hands away and press <b>Calibrate hologram</b> (~30–60 s; it picks the dot colour that stands out best).</li>
-      <li>Choose where the viewer stands, then press <b>Calibrate finger</b>: a glowing pyramid (shaped like the real one) appears; touch each flashing point on it — the left and right edge of its top, then the top centre.</li>
-    </ol>
-    <button id="calibrate">1. Calibrate hologram<small>Flashes dots on the phone to locate the hologram</small></button>
-    <button id="finger">2. Calibrate finger<small>Touch 3 points on a glowing pyramid to fine-tune (optional)</small></button>
-    <label title="Only used with one camera, and to place the left/right finger-calibration dots">Viewer stands
-      <select id="viewer">
-        <option value="opposite">opposite the laptop (best)</option>
-        <option value="same">beside the laptop (best)</option>
-        <option value="left">left of laptop (rough)</option>
-        <option value="right">right of laptop (rough)</option>
-      </select>
-    </label>
-    <label>Depth tolerance <input id="gate" type="range" min="0.5" max="10" step="0.5" value="3" /> <span id="gateVal">3</span></label>
-    <button id="resetView">Reset view<small>Zoom, slide and turn back to the start; an open organ goes back to the body (same as ✌✌)</small></button>
-    <button id="record">Record debug snapshots (15 s)<small>Saves camera frames + tracking data to the debug folder</small></button>
-    <div id="calibInfo"></div>
-    <div id="framing" hidden></div>
-  </aside>
+  <header class="topbar">
+    <div class="brand">
+      <svg viewBox="0 0 40 40" aria-hidden="true">
+        <defs>
+          <linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3fe0ff"/><stop offset="1" stop-color="#1aa7c4" stop-opacity=".2"/></linearGradient>
+        </defs>
+        <path d="M20 34 L4 8 H36 Z" fill="none" stroke="url(#g)" stroke-width="1.6"/>
+        <path d="M20 34 L20 8 M4 8 L20 18 L36 8" fill="none" stroke="#3fe0ff" stroke-width="1" opacity=".55"/>
+        <circle cx="20" cy="15" r="3.2" fill="#3fe0ff"><animate attributeName="opacity" values="1;.35;1" dur="2.4s" repeatCount="indefinite"/></circle>
+      </svg>
+      <div>
+        <h1>HOLO<b>//</b>TRACK</h1>
+        <small>Pepper's-ghost interaction console</small>
+      </div>
+    </div>
+    <div class="telemetry">
+      <div class="pill" title="Connection to the server on this laptop"><span class="led" id="netLed"></span><span class="k">Link</span><span id="net">connecting…</span></div>
+      <div class="pill" title="The hologram phone"><span class="led" id="phoneLed"></span><span class="k">Phone</span><span id="phone">no phone</span></div>
+      <div class="pill opt"><span class="led cyan"></span><span class="k">Mode</span><span id="modeTag">—</span></div>
+      <div class="pill opt"><span class="led" id="camLed"></span><span class="k">Sensors</span><span id="camCount">0</span></div>
+      <div class="pill"><span id="clock">--:--:--</span></div>
+    </div>
+  </header>
+
+  <main>
+    <section class="stage">
+      <div class="stage-head"><span class="idx">//</span>Optical sensors<span class="count" id="feedCount">0 feeds</span></div>
+      <div id="cams"></div>
+    </section>
+
+    <aside>
+      <section class="panel" style="--i:0">
+        <div class="panel-head"><span class="idx">01</span>Link</div>
+        <div class="stack">
+          <button class="btn" id="qrBtn"><span class="key">QR</span>Connect phone<small>Scan with the phone (same Wi-Fi) to open the hologram</small></button>
+          <div id="status">Starting…</div>
+        </div>
+      </section>
+
+      <section class="panel" style="--i:1">
+        <div class="panel-head"><span class="idx">02</span>Interaction</div>
+        <div class="seg" role="group" aria-label="Interaction mode">
+          <button type="button" data-mode="touch" aria-pressed="false">Touch</button>
+          <button type="button" data-mode="gesture" aria-pressed="false">Gestures</button>
+        </div>
+        <label class="visually-hidden">Interaction
+          <select id="mode">
+            <option value="touch">Touch (finger in the pyramid)</option>
+            <option value="gesture">Gestures</option>
+          </select>
+        </label>
+        <dl class="cheats" id="cheatTouch">
+          <dt>☝ touch</dt><dd>Put a fingertip on the hologram inside the pyramid</dd>
+          <dt>calibrate</dt><dd>Run 04 Calibration first for accurate touches</dd>
+        </dl>
+        <dl class="cheats" id="cheatGesture" hidden>
+          <dt class="hand">Right hand</dt>
+          <dt>✌ hold</dt><dd>start control · resume rotation</dd>
+          <dt>3 fingers</dt><dd>stop control</dd>
+          <dt>☝ point</dt><dd>move the pointer</dd>
+          <dt>🤏 release</dt><dd>click under the pointer</dd>
+          <dt>✊ move</dt><dd>turn the model</dd>
+          <dt class="hand">Left hand + right pinch</dt>
+          <dt>✊ + 🤏</dt><dd>zoom in at the pointer</dd>
+          <dt>✌ + 🤏</dt><dd>zoom out</dd>
+          <dt>✊ + ✊</dt><dd>slide sideways (move right fist)</dd>
+          <dt>✌ + ✌</dt><dd>reset the view (hold 1 s)</dd>
+        </dl>
+      </section>
+
+      <section class="panel" style="--i:2">
+        <div class="panel-head"><span class="idx">03</span>Sensors</div>
+        <div id="camPicks" class="campicks"></div>
+        <div class="hint" style="margin-top:8px">Each feed is labelled with its camera's name. Up to 3 cameras.</div>
+      </section>
+
+      <section class="panel" style="--i:3">
+        <div class="panel-head"><span class="idx">04</span>Calibration</div>
+        <details>
+          <summary>Procedure</summary>
+          <ol>
+            <li>Open the hologram page on the phone and put the pyramid on it.</li>
+            <li>Place each camera level with the hologram. With two cameras, put them ~90° apart for true 3D touch.</li>
+            <li>Keep hands away and press <b>Calibrate hologram</b> (30–60 s; it picks the dot colour that stands out best).</li>
+            <li>Choose where the viewer stands, then press <b>Calibrate finger</b> and touch each flashing point on the glowing pyramid: left and right edge of its top, then the top centre.</li>
+          </ol>
+        </details>
+        <div class="stack">
+          <button class="btn primary" id="calibrate"><span class="key">STEP 1</span>Calibrate hologram<small>Flashes dots on the phone to locate the hologram</small></button>
+          <button class="btn" id="finger"><span class="key">STEP 2</span>Calibrate finger<small>Touch 3 points on a glowing pyramid to fine-tune (optional)</small></button>
+          <label class="field" title="Only used with one camera, and to place the left/right finger-calibration dots">Viewer stands
+            <span></span>
+            <select id="viewer">
+              <option value="opposite">Opposite the laptop (best)</option>
+              <option value="same">Beside the laptop (best)</option>
+              <option value="left">Left of laptop (rough)</option>
+              <option value="right">Right of laptop (rough)</option>
+            </select>
+          </label>
+          <label class="field">Depth tolerance
+            <span class="readout" id="gateVal">3</span>
+            <input id="gate" type="range" min="0.5" max="10" step="0.5" value="3" />
+          </label>
+          <div id="calibInfo"></div>
+          <div id="framing" hidden></div>
+        </div>
+      </section>
+
+      <section class="panel" style="--i:4">
+        <div class="panel-head"><span class="idx">05</span>Tools</div>
+        <div class="stack">
+          <button class="btn" id="resetView"><span class="key">✌✌</span>Reset view<small>Zoom, slide and turn back to the start; an open organ goes back to the body</small></button>
+          <button class="btn" id="record"><span class="key">15 S</span>Record debug snapshots<small>Saves camera frames and tracking data to the debug folder</small></button>
+        </div>
+      </section>
+    </aside>
+  </main>
+
   <div id="qrModal" hidden>
     <div class="qrbox">
-      <h2>Scan with your phone</h2>
-      <img src="" alt="QR code for the phone page" />
+      <h2>Connect phone</h2>
+      <div class="qrframe"><img src="" alt="QR code for the phone page" /></div>
       <div id="qrUrl"></div>
-      <small>The phone must be on the same Wi-Fi as this laptop.</small>
-      <button id="qrClose">Close</button>
+      <div class="hint">The phone must be on the same Wi-Fi as this laptop.</div>
+      <button class="btn" id="qrClose">Close</button>
     </div>
   </div>
+
   <script>
+    const $ = (id) => document.getElementById(id);
+
     // Phone QR code: generated by the server from this laptop's Wi-Fi address.
-    const qrModal = document.getElementById('qrModal');
-    document.getElementById('qrBtn').addEventListener('click', async () => {
+    const qrModal = $('qrModal');
+    $('qrBtn').addEventListener('click', async () => {
       qrModal.querySelector('img').src = '/phone-qr.svg?' + Date.now();
       const { urls } = await (await fetch('/api/phone-url')).json();
-      document.getElementById('qrUrl').textContent = urls.length ? urls.join('  or  ') : 'Not connected to a network';
+      $('qrUrl').textContent = urls.length ? urls.join('  or  ') : 'Not connected to a network';
       qrModal.hidden = false;
     });
-    document.getElementById('qrClose').addEventListener('click', () => (qrModal.hidden = true));
+    $('qrClose').addEventListener('click', () => (qrModal.hidden = true));
     qrModal.addEventListener('click', (e) => { if (e.target === qrModal) qrModal.hidden = true; });
+    addEventListener('keydown', (e) => { if (e.key === 'Escape') qrModal.hidden = true; });
+
+    // Interaction switch <-> the #mode select that tracker.js reads.
+    const modeSel = $('mode');
+    const segButtons = document.querySelectorAll('.seg button');
+    function syncMode() {
+      for (const b of segButtons) b.setAttribute('aria-pressed', String(b.dataset.mode === modeSel.value));
+      $('cheatTouch').hidden = modeSel.value !== 'touch';
+      $('cheatGesture').hidden = modeSel.value !== 'gesture';
+      $('modeTag').textContent = modeSel.value === 'gesture' ? 'GESTURE' : 'TOUCH';
+    }
+    for (const b of segButtons) {
+      b.addEventListener('click', () => {
+        if (modeSel.value === b.dataset.mode) return;
+        modeSel.value = b.dataset.mode;
+        modeSel.dispatchEvent(new Event('change'));
+        syncMode();
+      });
+    }
+    modeSel.addEventListener('change', syncMode);
+    addEventListener('load', syncMode); // after tracker.js restores the saved mode
+
+    // Telemetry lights from the text tracker.js writes.
+    function watch(el, fn) { new MutationObserver(fn).observe(el, { childList: true, characterData: true, subtree: true }); fn(); }
+    watch($('net'), () => {
+      const t = $('net').textContent;
+      $('netLed').className = 'led ' + (t.includes('disconnected') ? 'off' : t.includes('connected') ? 'on' : 'warn');
+    });
+    watch($('phone'), () => {
+      $('phoneLed').className = 'led ' + ($('phone').textContent.startsWith('phone') ? 'on' : 'warn');
+    });
+    watch($('cams'), () => {
+      const n = $('cams').querySelectorAll('.camwrap').length;
+      $('camCount').textContent = n;
+      $('feedCount').textContent = `${n} feed${n === 1 ? '' : 's'}`;
+      $('camLed').className = 'led ' + (n ? 'on' : 'warn');
+    });
+
+    // Range fill + clock.
+    const gate = $('gate');
+    const fill = () => gate.style.setProperty('--fill', ((gate.value - gate.min) / (gate.max - gate.min)) * 100 + '%');
+    gate.addEventListener('input', fill);
+    fill();
+    const clock = () => ($('clock').textContent = new Date().toLocaleTimeString([], { hour12: false }));
+    setInterval(clock, 1000);
+    clock();
   </script>
   <script type="module" src="/js/tracker.js"></script>
 </body>
