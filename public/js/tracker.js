@@ -1162,11 +1162,11 @@ function drawAll() {
     ctx.fillText(msg, 30, 54);
   }
   const calibrated = cams.filter((c) => c.calib).length;
-  let mode;
-  if (fused) mode = '3D fingertip from 2 cameras ✓';
-  else if (fingersOut.length) mode = 'fingertip from 1 camera (rough along its line of sight)';
-  else mode = 'no hand';
-  $('calibInfo').textContent = `${calibrated}/${cams.length} cameras calibrated · ${mode}`;
+  let trackText;
+  if (fused) trackText = '3D fingertip from 2 cameras ✓';
+  else if (fingersOut.length) trackText = 'fingertip from 1 camera (rough along its line of sight)';
+  else trackText = 'no hand';
+  $('calibInfo').textContent = `${calibrated}/${cams.length} cameras calibrated · ${trackText}`;
 
   // Hands reach in from above, so the hologram needs headroom in each camera image.
   const warns = cams.filter((c) => c.calib && display && c.worldToImage({ x: 0, y: 0, z: 0 }).y < c.H * 0.4);
@@ -1323,4 +1323,7 @@ $('mode').addEventListener('change', () => {
 });
 $('viewer').value = localStorage.getItem('holo-viewer') || 'opposite';
 $('viewer').addEventListener('change', () => localStorage.setItem('holo-viewer', $('viewer').value));
-main().catch((e) => setStatus(`Error: ${e.message}`, 'err'));
+main().catch((e) => {
+  console.error(e);
+  setStatus(`Error: ${e.message}`, 'err');
+});
