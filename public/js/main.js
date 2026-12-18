@@ -3,6 +3,7 @@ import { HologramRenderer } from './hologram.js';
 import { getGlowTexture } from './butterfly.js';
 import { Jellyfish } from './jellyfish.js';
 import { Octopus } from './octopus.js';
+import { ChristmasTree } from './tree.js';
 import { Particles } from './particles.js';
 import { connect } from './net.js';
 
@@ -12,13 +13,34 @@ const particles = new Particles();
 scene.add(particles.object);
 const ink = new Particles(500, { size: 0.5, drag: 1.9 }); // octopus ink clouds
 scene.add(ink.object);
+const snow = new Particles(700, { size: 0.08, drag: 0 }); // Christmas-tree snowfall (no drag: steady fall)
+scene.add(snow.object);
+let snowTime = 0; // seconds of snowfall left
+
+/** Spawn falling snowflakes across the top of the hologram while it's snowing. */
+let snowCarry = 0;
+function snowfall(dt) {
+  if (snowTime <= 0) return;
+  snowTime -= dt;
+  snowCarry += dt * 55; // flakes per second
+  const p = new THREE.Vector3();
+  const v = new THREE.Vector3();
+  const c = new THREE.Color();
+  for (; snowCarry >= 1; snowCarry--) {
+    p.set((Math.random() - 0.5) * 2.3, 1.3, (Math.random() - 0.5) * 2.3);
+    v.set((Math.random() - 0.5) * 0.16, -(0.4 + Math.random() * 0.3), (Math.random() - 0.5) * 0.16);
+    c.setHSL(0.58, 0.5, 0.82 + Math.random() * 0.18);
+    snow.spawn(p, v, c, 6);
+  }
+}
 
 // ---- Creatures (hover at fixed spots so they're easy to touch) -----------
 const KINDS = {
+  tree: { make: (o) => new ChristmasTree(o), hues: [130, 140, 120, 150] },
   octopus: { make: (o) => new Octopus(o), hues: [290, 330, 260, 20] },
   jellyfish: { make: (o) => new Jellyfish(o), hues: [190, 300, 160, 45] },
 };
-let kind = KINDS[localStorage.getItem('holo-creature')] ? localStorage.getItem('holo-creature') : 'octopus';
+let kind = KINDS[localStorage.getItem('holo-creature')] ? localStorage.getItem('holo-creature') : 'tree';
 const HOME_Y = 0.2;
 // [x, z] home positions and scale for 1..4 jellyfish
 const LAYOUTS = [
@@ -51,7 +73,7 @@ function touch(p) {
   };
   let nearest = creatures[0];
   for (const c of creatures) if (dist(c) < dist(nearest)) nearest = c;
-  if (nearest.kind === 'octopus') {
+  if (nearest.kind === 'octopus' || nearest.kind === 'tree') {
     if (dist(nearest) < 0.4) react(nearest, point);
     return;
   }
@@ -61,6 +83,11 @@ function touch(p) {
 
 /** A creature's reaction to a touch: the octopus inks and hides, others sparkle. */
 function react(c, point) {
+  if (c.kind === 'tree') {
+    c.startle(point);
+    snowTime = Math.max(snowTime, 5); // let it snow!
+    return;
+  }
   if (c.kind === 'octopus') {
     if (c.startle(point)) ink.ink(c.inkPoint(), c.hue - 5);
     return;
@@ -391,6 +418,8 @@ function frame() {
   if (target.visible) targetMark.scale.setScalar(0.8 + 0.35 * Math.sin(clock.elapsedTime * 6));
   particles.update(dt);
   ink.update(dt);
+  snowfall(dt);
+  snow.update(dt);
   holo.render();
   requestAnimationFrame(frame);
 }
