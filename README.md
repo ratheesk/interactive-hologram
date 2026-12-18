@@ -80,12 +80,6 @@ shows its own caption**.
 Each illusion is held at its magic angle, then shaded and turned once to
 reveal the trick. Touch or pinch to skip ahead.
 
-**Floor grid**: a glowing checkerboard floor under every scene (⚙ → Floor
-grid) gives the eye a depth reference, so the image reads as floating in space.
-Each view's camera looks almost straight across, so the floor is tipped toward
-each face's camera: every viewer sees it recede in perspective. A dim real
-object or faint pattern behind the pyramid helps in the same way.
-
 ## Requirements
 
 - **Node.js 18+**
