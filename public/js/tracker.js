@@ -1086,6 +1086,9 @@ function trackGestures(dt) {
     // Click along the viewer's line of sight through the pointer.
     net.send({ type: 'click', p, o: { x: p.x + v.x * 20, y: p.y, z: p.z + v.z * 20 }, d: { x: -v.x, y: 0, z: -v.z } });
   }
+  if (ev.rotate) net.send({ type: 'rotate', delta: ev.rotate });
+  if (ev.grab || ev.release) net.send({ type: 'spin', auto: false }); // grabbed / let go: no auto-rotation
+  if (ev.resume) net.send({ type: 'spin', auto: true }); // ✌: rotate again
   if (ev.toggled) setStatus(gestures.on ? 'Gesture control ON — move your pointing finger; pinch to click; 3 fingers to stop.' : 'Gesture control OFF — hold ✌ to start.', gestures.on ? 'ok' : '');
 }
 
@@ -1153,7 +1156,11 @@ function drawAll() {
       ctx.stroke();
     }
     const msg = gestures.on
-      ? (gestures.pinched ? '● CLICK' : (gestures.vTime > 0 ? 'Hold 3 fingers … stopping' : 'CONTROL ON  ·  pinch = click  ·  3 fingers = stop'))
+      ? (gestures.grabbing ? '✊ GRABBED — move left/right to turn'
+        : gestures.pinched ? '● CLICK'
+        : gestures.vTime > 0 ? (gestures.sign === 'v' ? 'Hold ✌ … rotating again' : 'Hold 3 fingers … stopping')
+        : gestures.paused ? 'PAUSED  ·  ✌ = rotate again  ·  ✊ = turn  ·  pinch = click'
+        : 'CONTROL ON  ·  ✊ = grab & turn  ·  pinch = click  ·  3 fingers = stop')
       : (h ? (gestures.vTime > 0 ? 'Hold ✌ … starting' : 'Hold ✌ to start') : 'No hand in view');
     ctx.font = 'bold 34px system-ui';
     ctx.fillStyle = 'rgba(0,0,0,0.55)';

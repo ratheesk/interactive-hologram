@@ -178,7 +178,7 @@ export class Jellyfish {
     const sway = new THREE.Vector3(0.06 * Math.sin(this.time * 0.4 + this.seed), 0, 0.06 * Math.cos(this.time * 0.33 + this.seed));
     this.object.position.copy(this.home).add(sway).add(this.kick);
     this.object.position.y += bob;
-    this.object.rotation.y += dt * 0.25;
+    this.object.rotation.y += dt * 0.25 * (this.autoSpin ?? 1); // autoSpin 0 = paused by a gesture
     this.object.rotation.z = 0.05 * Math.sin(this.time * 0.5) + this.kickVel.x * 0.08;
     this.object.rotation.x = 0.05 * Math.cos(this.time * 0.45) - this.kickVel.z * 0.08;
 

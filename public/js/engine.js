@@ -282,7 +282,7 @@ export class JetEngine {
 
     // Slow yaw so every pyramid side sees the side and the intake; it pauses
     // while exploded so the stages and labels are easy to read.
-    if (this.state === 'running') this.yaw = (this.yaw ?? 0) + dt * 0.35;
+    if (this.state === 'running') this.yaw = (this.yaw ?? 0) + dt * 0.35 * (this.autoSpin ?? 1); // autoSpin 0 = paused by a gesture
     else if (this.state === 'opening') this.yaw = this.yawFrom + (this.yawTo - this.yawFrom) * o;
     this.spinner.rotation.y = this.yaw;
 

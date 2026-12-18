@@ -207,7 +207,10 @@ export class DSALogo {
 
   /** Keep the lettering facing whichever pyramid view is being drawn. */
   faceCamera(cam) {
-    this.text.quaternion.copy(cam.quaternion);
+    // Undo any rotation from parents (e.g. the gesture turntable) so the
+    // lettering faces this camera in world space.
+    const parentQ = this.object.getWorldQuaternion(new THREE.Quaternion()).invert();
+    this.text.quaternion.copy(parentQ.multiply(cam.quaternion));
   }
 
   hitZone() {
@@ -237,7 +240,7 @@ export class DSALogo {
     this.stateT += dt;
 
     // Idle motion: the mark turns slowly; the whole logo floats gently.
-    this.mark.rotation.y += dt * 0.5;
+    this.mark.rotation.y += dt * 0.5 * (this.autoSpin ?? 1); // autoSpin 0 = paused by a gesture
     this.object.position.copy(this.home);
     this.object.position.y += 0.04 * Math.sin(this.time * 0.9);
     // Light sweep every ~4 s.

@@ -60,15 +60,20 @@ const LAYOUTS = [
   { scale: 0.5, spots: [[-0.8, -0.8], [0.8, -0.8], [-0.8, 0.8], [0.8, 0.8]] },
 ];
 const creatures = [];
+// Turntable the creatures stand on: a fist gesture turns it; auto-rotation can pause.
+const turntable = new THREE.Group();
+scene.add(turntable);
+let autoSpin = 1;
 function setCreatureCount(n, force = false) {
   n = Math.max(1, Math.min(LAYOUTS.length, n));
   if (creatures.length === n && !force) return;
-  while (creatures.length) scene.remove(creatures.pop().object);
+  while (creatures.length) turntable.remove(creatures.pop().object);
   const { scale, spots } = LAYOUTS[n - 1];
   spots.forEach(([x, z], i) => {
     const j = KINDS[kind].make({ hue: KINDS[kind].hues[i], scale, home: new THREE.Vector3(x, HOME_Y, z) });
+    j.autoSpin = autoSpin;
     creatures.push(j);
-    scene.add(j.object);
+    turntable.add(j.object);
   });
 }
 
@@ -463,6 +468,12 @@ const net = preview ? { send() {} } : connect({
     if (msg.type === 'fingers') handleFingers(msg.list);
     if (msg.type === 'pointer') handlePointer(msg);
     if (msg.type === 'click') handleClick(msg);
+    if (msg.type === 'rotate') turntable.rotation.y += msg.delta; // ✊ grab & turn
+    if (msg.type === 'spin') {
+      // Pause (after letting go) or resume (✌) the creatures' own rotation.
+      autoSpin = msg.auto ? 1 : 0;
+      for (const c of creatures) c.autoSpin = autoSpin;
+    }
     if (msg.type === 'request-info') net.send(displayInfo());
     if (msg.type === 'calib-marker') calibMarker(msg);
     if (msg.type === 'calib-target') calibTarget(msg);

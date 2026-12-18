@@ -281,7 +281,7 @@ export class Octopus {
     const dartAmt = this.state === 'inking' ? Math.sin(Math.min(1, this.stateT / DUR.inking) * Math.PI) : 0;
     this.object.position.copy(this.home).addScaledVector(this.dart, dartAmt);
     this.object.position.y += bob + sink * this.size;
-    this.object.rotation.y += dt * 0.3 * (1 - h);
+    this.object.rotation.y += dt * 0.3 * (1 - h) * (this.autoSpin ?? 1); // autoSpin 0 = paused by a gesture
     this.object.rotation.z = 0.06 * Math.sin(this.time * 0.7);
 
     // Arms: hang down and outward, curl up at the tips, wave; pulled in when hiding.

@@ -135,7 +135,7 @@ export class Heart {
     for (const m of this.materials) m.uniforms.uPulse.value = beat * (0.35 + 0.65 * this.excite);
     this.glow.material.opacity = 0.18 + 0.25 * beat * (0.5 + this.excite);
 
-    this.object.rotation.y += dt * (0.4 + 0.6 * this.excite);
+    this.object.rotation.y += dt * (0.4 * (this.autoSpin ?? 1) + 0.6 * this.excite); // autoSpin 0 = paused by a gesture
     this.object.position.copy(this.home);
     this.object.position.y += 0.03 * Math.sin(this.time * 0.9);
   }

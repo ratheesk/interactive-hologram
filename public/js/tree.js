@@ -189,7 +189,7 @@ export class ChristmasTree {
     const e = ease(this.excite);
 
     // Rotation: steady, with a joyful whirl after a touch.
-    this.object.rotation.y += dt * (this.spin + 3.5 * e);
+    this.object.rotation.y += dt * (this.spin * (this.autoSpin ?? 1) + 3.5 * e); // autoSpin 0 = paused by a gesture
     this.object.position.copy(this.home);
     this.object.position.y += 0.03 * Math.sin(this.time * 1.1);
 
