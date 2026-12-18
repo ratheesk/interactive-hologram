@@ -23,6 +23,7 @@ const gctx = grab.getContext('2d', { willReadFrequently: true });
 
 const OLD_STORE = 'holo-tracker-calib'; // single-camera calibration from earlier versions
 const MAX_CAMS = 3;
+const MAX_FIT_PX = 15; // calibrations with a larger fit error are rejected
 const PICK_STORE = 'holo-camera-picks'; // labels of the cameras to use
 const PALM = [0, 5, 9, 13, 17];
 const TIPS = [4, 8, 12, 16, 20];
@@ -648,6 +649,10 @@ async function calibrate() {
           const r = M.applyH(H, q);
           return s + (r.x - p.img[i].x) ** 2 + (r.y - p.img[i].y) ** 2;
         }, 0) / p.img.length);
+        if (err > MAX_FIT_PX) {
+          report.push(`${p.cam.label}: FAILED (error ${err.toFixed(0)} px — dots not seen clearly), not saved`);
+          continue;
+        }
         const cam = M.solveCamera(H, p.cam.W, p.cam.H, { kind: 'direct' });
         const C = M.camToPhone(cam, [0, 0, 0]);
         if (!(C[2] < 0)) {
@@ -665,6 +670,10 @@ async function calibrate() {
         const r = fwd(q);
         return s + (r.x - p.img[i].x) ** 2 + (r.y - p.img[i].y) ** 2;
       }, 0) / p.img.length);
+      if (err > MAX_FIT_PX) {
+        report.push(`${p.cam.label}: FAILED (error ${err.toFixed(0)} px — reflection not seen clearly), not saved`);
+        continue;
+      }
       p.cam.calib = { mode: 'side', side: p.side, inv: inv.params, fwd: fwd.params, kc: 1, rms: err, found: p.img.length, colour: p.colour };
       p.cam.save();
       report.push(`${p.cam.label}: ${p.side} face, ${p.colour} dots, ${err.toFixed(1)} px`);
