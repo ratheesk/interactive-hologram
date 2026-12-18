@@ -64,9 +64,21 @@ const LAYOUTS = [
 const creatures = [];
 // Turntable the creatures stand on: a fist gesture turns it; auto-rotation can pause.
 const turntable = new THREE.Group();
-scene.add(turntable);
+// Zoom group (outermost): scales the scene about a chosen world point.
+const zoomer = new THREE.Group();
+zoomer.add(turntable);
+scene.add(zoomer);
 let autoSpin = 1;
-let zoomTarget = 1; // 🤏🤏 two-hand zoom (the turntable scales smoothly toward this)
+const zoomTarget = { s: 1, pos: new THREE.Vector3() }; // zoomer eases toward this
+
+/** Zoom by `factor` about world point `p` (that point stays where it is). */
+function zoomAt(factor, p) {
+  const s = Math.max(1, Math.min(4, zoomTarget.s * factor));
+  const k = s / zoomTarget.s;
+  if (s <= 1.001) zoomTarget.pos.set(0, 0, 0); // fully out: back to centre
+  else zoomTarget.pos.sub(p).multiplyScalar(k).add(p);
+  zoomTarget.s = s;
+}
 function setCreatureCount(n, force = false) {
   n = Math.max(1, Math.min(LAYOUTS.length, n));
   if (creatures.length === n && !force) return;
@@ -92,9 +104,9 @@ function zonesOf(c) {
 
 /** A creature's hitZone() is relative to the turntable: apply its turn and zoom. */
 function turntableZone(z) {
-  turntable.updateMatrixWorld();
+  turntable.updateWorldMatrix(true, false);
   const m = turntable.matrixWorld;
-  return { a: z.a.clone().applyMatrix4(m), b: z.b.clone().applyMatrix4(m), r: z.r * turntable.scale.x };
+  return { a: z.a.clone().applyMatrix4(m), b: z.b.clone().applyMatrix4(m), r: z.r * zoomer.scale.x };
 }
 
 /** A fingertip touched the hologram volume at world point p. */
@@ -505,7 +517,10 @@ const net = preview ? { send() {} } : connect({
     if (msg.type === 'pointer') handlePointer(msg);
     if (msg.type === 'click') handleClick(msg);
     if (msg.type === 'rotate') turntable.rotation.y += msg.delta; // ✊ grab & turn
-    if (msg.type === 'zoom') zoomTarget = Math.max(0.5, Math.min(2.5, msg.scale)); // 🤏🤏
+    if (msg.type === 'zoom' && !calibrating) {
+      zoomAt(msg.factor, new THREE.Vector3(msg.p.x, msg.p.y, msg.p.z)); // left 🖐/✌ + right pinch
+      particles.burst(new THREE.Vector3(msg.p.x, msg.p.y, msg.p.z), msg.factor > 1 ? 150 : 30, 20);
+    }
     if (msg.type === 'spin') {
       // Pause (after letting go) or resume (✌) the creatures' own rotation.
       autoSpin = msg.auto ? 1 : 0;
@@ -546,7 +561,9 @@ const clock = new THREE.Clock();
 function frame() {
   const dt = Math.min(clock.getDelta(), 0.05);
   for (const b of creatures) b.update(dt);
-  turntable.scale.setScalar(turntable.scale.x + (zoomTarget - turntable.scale.x) * Math.min(1, dt * 10));
+  const ez = Math.min(1, dt * 6);
+  zoomer.scale.setScalar(zoomer.scale.x + (zoomTarget.s - zoomer.scale.x) * ez);
+  zoomer.position.lerp(zoomTarget.pos, ez);
   updateFingers();
   updatePointer(dt);
   if (target.visible) targetMark.scale.setScalar(0.8 + 0.35 * Math.sin(clock.elapsedTime * 6));

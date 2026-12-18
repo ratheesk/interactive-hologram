@@ -7,6 +7,10 @@
 //   ✊ fist                  -> grab: move the fist left/right to turn the hologram
 //   🖐 open the hand         -> let go: the hologram stays paused at that angle
 //   ✌  V sign (while paused) -> resume the automatic rotation
+//   Only the RIGHT hand controls (signs, fist, pointer, pinch). The LEFT hand is
+//   just a modifier for the right hand's pinch:
+//   🖐 left open  + right pinch -> zoom IN at the pointed spot (on release)
+//   ✌  left V     + right pinch -> zoom OUT from the pointed spot (on release)
 //
 // Fingers are classified from the hand SKELETON: the accumulated bend angles at
 // each finger's three joints, from MediaPipe's 3D world landmarks (the method
@@ -89,14 +93,6 @@ class OneEuro {
   }
 }
 
-/** Image distance (px) between two hands' pinch points (thumb tip + index tip midpoints). */
-function pinchDist([a, b], W, H) {
-  const mid = (lm) => ({ x: ((lm[4].x + lm[8].x) / 2) * W, y: ((lm[4].y + lm[8].y) / 2) * H });
-  const p = mid(a.lm);
-  const q = mid(b.lm);
-  return Math.hypot(p.x - q.x, p.y - q.y);
-}
-
 export class GestureController {
   constructor() {
     this.on = false; // control active
@@ -122,53 +118,32 @@ export class GestureController {
     this.candidateFrames = 0;
     this.label = 'none'; // steady gesture: v | three | fist | point | open | two | none
     this.sign = null;
-    // 🤏🤏 two-hand zoom: pinch with both hands and pull apart / push together.
-    this.zoom = 1; // current zoom factor (sent to the phone)
-    this.zooming = false;
-    this.zoomStart = null; // { dist, zoom } when both pinches began
-    this.zoomEndTime = 0;
-    this.pinchTime = 0; // how long the current one-hand pinch has been held
-    this.pinchUsed = false; // the current pinch turned into a zoom: don't click on release
+    this.pinchTime = 0; // how long the current pinch has been held
+    // Left hand = modifier (its own steady pose classifier).
+    this.leftPose = { fingerState: { index: 'ext', middle: 'ext', ring: 'ext', pinky: 'ext' }, curls: {}, candidate: null, candidateFrames: 0, label: 'none' };
+    this.modifier = null; // 'zoomIn' (left 🖐) | 'zoomOut' (left ✌) | null
+    this.leftHand = null;
   }
 
   /**
-   * Two-hand zoom. Returns true while zooming (other gestures are then frozen).
-   * Uses the two biggest hands; distance between their pinch points (thumb+index
-   * midpoints) sets the zoom relative to when both pinches started.
+   * Split the hands into the controlling hand and (if two are up) the left
+   * modifier hand. Uses handedness when the two disagree; otherwise image
+   * position (camera faces the user, unmirrored: the user's right hand is on
+   * the image's left).
    */
-  twoHandZoom(hands, W, H, dt, ev) {
+  splitHands(hands, W, H) {
     const two = [...hands].sort((a, b) => imageSize(b.lm, W, H) - imageSize(a.lm, W, H)).slice(0, 2);
-    const ratios = two.map((h) => pinchRatio(h.wl));
-    const both = two.length === 2 && ratios.every((r) => r < 0.3);
-    const eitherOpen = two.length < 2 || ratios.some((r) => r > 0.45);
-    if (!this.zooming && both) {
-      this.zooming = true;
-      this.zoomStart = { dist: pinchDist(two, W, H), zoom: this.zoom };
-      this.zoomEndTime = 0;
-      this.pinchUsed = true;
-      ev.zoomStart = true;
+    if (two.length === 0) return { right: null, left: null };
+    if (two.length === 1) {
+      // One hand: only a right hand controls; a lone left hand just modifies.
+      const [h] = two;
+      return h.side === 'left' ? { right: null, left: h } : { right: h, left: null };
     }
-    if (!this.zooming) return false;
-    if (eitherOpen) {
-      // Let go after a short grace period (one noisy frame doesn't end it).
-      this.zoomEndTime += dt;
-      if (this.zoomEndTime > 0.15) {
-        this.zooming = false;
-        ev.zoomEnd = true;
-        return false;
-      }
-      return true;
-    }
-    this.zoomEndTime = 0;
-    const d = pinchDist(two, W, H);
-    if (this.zoomStart.dist > 1) {
-      const z = Math.max(0.5, Math.min(2.5, this.zoomStart.zoom * (d / this.zoomStart.dist)));
-      if (Math.abs(z - this.zoom) > 0.005) {
-        this.zoom = z;
-        ev.zoom = z;
-      }
-    }
-    return true;
+    let [r, l] = two;
+    if (r.side && l.side && r.side !== l.side) {
+      if (r.side === 'left') [r, l] = [l, r];
+    } else if (r.lm[WRIST].x > l.lm[WRIST].x) [r, l] = [l, r];
+    return { right: r, left: l };
   }
 
   /** Classify the hand pose from the skeleton (with hysteresis + steadiness). */
@@ -209,15 +184,19 @@ export class GestureController {
     const ev = { toggled: false, clicked: false };
     // Follow the closest person's hand: the biggest in the image. Stick with the
     // current hand unless another is clearly bigger (avoids flicking between people).
-    let pick = null;
-    for (const h of hands) {
-      const size = imageSize(h.lm, W, H);
-      const near = this.hand
-        ? Math.hypot((h.lm[WRIST].x - this.hand.x) * W, (h.lm[WRIST].y - this.hand.y) * H) < size * 1.5
-        : false;
-      const score = size * (near ? 1.4 : 1);
-      if (!pick || score > pick.score) pick = { h, score, size };
+    // Two hands: right controls, left modifies. One hand: it controls.
+    const { right, left } = this.splitHands(hands, W, H);
+    this.leftHand = left;
+    if (left) {
+      const lp = GestureController.prototype.classify.call(this.leftPose, left.wl);
+      this.modifier = lp === 'open' ? 'zoomIn' : lp === 'v' || lp === 'two' ? 'zoomOut' : null; // loose V counts too
+    } else {
+      this.modifier = null;
+      this.leftPose.label = 'none';
+      this.leftPose.candidate = null;
     }
+    // Everything (start/stop, turn, point, pinch) is done by the RIGHT hand only.
+    const pick = right ? { h: right, size: imageSize(right.lm, W, H) } : null;
     if (!pick) {
       this.hand = null;
       this.vTime = 0;
@@ -277,12 +256,8 @@ export class GestureController {
     if (!this.on) {
       this.pinched = false;
       this.grabbing = false;
-      this.zooming = false;
       return ev;
     }
-
-    // 🤏🤏 both hands pinching: zoom (pointer, clicks and grabbing wait).
-    if (this.twoHandZoom(hands, W, H, dt, ev)) return ev;
 
     // ✊ grab & turn: a steady fist grabs; moving it left/right turns the hologram;
     // opening the hand (steadily, ~0.3 s) lets go and leaves it paused at that angle.
@@ -325,18 +300,19 @@ export class GestureController {
       };
     }
 
-    // 🤏 click on a quick pinch, fired on RELEASE — so a pinch that becomes a
-    // two-hand zoom (or is held long) never clicks. Not during a sign or fist.
+    // 🤏 pinch, acted on at RELEASE (the pointer holds still meanwhile):
+    //   left hand 🖐 / ✌ held -> zoom in / out at the pointer; otherwise a click
+    //   (quick pinches only). Not during a sign or fist.
     const r = pinchRatio(wl);
     if (!this.pinched && r < 0.3 && !this.sign && label !== 'fist') {
       this.pinched = true;
       this.pinchTime = 0;
-      this.pinchUsed = false;
     } else if (this.pinched) {
       this.pinchTime += dt;
       if (r > 0.45) {
         this.pinched = false;
-        if (!this.pinchUsed && this.pinchTime < 0.6) ev.clicked = true;
+        if (this.modifier) ev.zoom = this.modifier === 'zoomIn' ? 1.5 : 1 / 1.5;
+        else if (this.pinchTime < 0.6) ev.clicked = true;
       }
     }
     return ev;
@@ -346,7 +322,7 @@ export class GestureController {
   debug() {
     return {
       on: this.on, label: this.label, side: this.hand?.side, grabbing: this.grabbing, paused: this.paused, curls: { ...this.curls },
-      fingers: { ...this.fingerState }, pointer: this.pointer, pinched: this.pinched, zooming: this.zooming, zoom: this.zoom,
+      fingers: { ...this.fingerState }, pointer: this.pointer, pinched: this.pinched, modifier: this.modifier, leftLabel: this.leftPose.label,
     };
   }
 }
