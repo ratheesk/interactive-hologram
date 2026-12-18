@@ -32,7 +32,7 @@ which lies flat; the anatomy lesson's x-ray body floats inside it.*
 
 - **4-view hologram renderer** (three.js) for a pyramid placed tip-down on the
   phone, with adjustable view size, centre gap and mirroring.
-- **Scenes** ("creatures"): anatomy (default), atoms & molecules, DreamSpace Academy logo,
+- **Scenes** ("creatures"): anatomy (default), atoms & molecules, solar system, DreamSpace Academy logo,
   Christmas tree, human heart, jet engine, octopus, jellyfish; 1-4 copies.
 - **Touch mode**: one or more cameras find your fingertip in 3D and detect when it
   touches the hologram. Includes automatic screen calibration and a finger
@@ -51,6 +51,17 @@ in their real 3D shapes and the standard colours (H white, C grey, N blue,
 O red). Touch or pinch an atom to open it as an atom model: a nucleus of
 protons (red) and neutrons (grey) with electrons orbiting in shells, plus facts
 such as how many bonds it makes. Touch again to go back.
+
+## Solar system
+
+Choose **Solar system** in the phone's ⚙ menu. The Sun and the 8 planets
+(painted surfaces, Saturn's rings, Earth's Moon) orbit on a tilted plane that
+slowly turns, so every pyramid face sees the orbits open up. The Sun lights
+each planet, so each has a day and a night side. Touch or pinch a planet or
+the Sun to fly into it: it fills the view with its name and facts; touch again
+to go back. Pausing the rotation (relax the fist after a turn) also stops the
+planets, which makes them easier to touch. Sizes and distances are squeezed to
+fit and are not to scale; the hologram says so.
 
 ## Requirements
 
@@ -184,6 +195,7 @@ public/
     particles.js          sparkles, ink, snow
     anatomy.js            anatomy lesson
     molecules.js          atoms & molecules lesson
+    solar.js              solar system lesson
     text-sprite.js        text labels for scenes
     heart.js engine.js logo.js tree.js octopus.js jellyfish.js butterfly.js
   anatomy/                anatomy.glb + ATTRIBUTION.md
@@ -207,6 +219,8 @@ Every scene implements the same small interface: `object`, `hue`, `home`,
   the finger-calibration target.
 - **Debug snapshots**: on the tracker page, *Record debug snapshots* saves
   camera frames and tracking/gesture state to `./debug/` (git-ignored).
+- **Scene access in previews**: with `?preview`, `window.holoDebug.creatures`
+  exposes the scene objects (e.g. `creatures[0].startle(null, 'saturn')`).
 - **Gesture log**: in the tracker's browser console, `window.gestureLog` lists
   recent gesture events and `window.gestureState` shows the live state.
 - The touch-only version is tagged `v1-touch`.

@@ -8,6 +8,7 @@ import { Heart } from './heart.js';
 import { JetEngine } from './engine.js';
 import { DSALogo } from './logo.js';
 import { Molecules } from './molecules.js';
+import { SolarSystem } from './solar.js';
 import { Anatomy } from './anatomy.js';
 import { Particles } from './particles.js';
 import { connect } from './net.js';
@@ -51,6 +52,7 @@ const KINDS = {
   logo: { make: (o) => new DSALogo(o), hues: [275, 275, 275, 275] },
   anatomy: { make: (o) => new Anatomy(o), hues: [190, 190, 190, 190] },
   molecules: { make: (o) => new Molecules(o), hues: [200, 200, 200, 200] },
+  solar: { make: (o) => new SolarSystem(o), hues: [40, 40, 40, 40] },
   octopus: { make: (o) => new Octopus(o), hues: [290, 330, 260, 20] },
   jellyfish: { make: (o) => new Jellyfish(o), hues: [190, 300, 160, 45] },
 };
@@ -163,7 +165,7 @@ function touch(p) {
   if (!best) return;
   const nearest = best.c;
   const dist = (c) => Math.min(...zonesOf(c).map(zoneDist));
-  if (['octopus', 'tree', 'heart', 'engine', 'logo', 'anatomy', 'molecules'].includes(nearest.kind)) {
+  if (['octopus', 'tree', 'heart', 'engine', 'logo', 'anatomy', 'molecules', 'solar'].includes(nearest.kind)) {
     if (best.d < 0.4) react(nearest, point, best.z.id);
     return;
   }
@@ -173,7 +175,7 @@ function touch(p) {
 
 /** A creature's reaction to a touch: the octopus inks and hides, others sparkle. */
 function react(c, point, zoneId = null) {
-  if (c.kind === 'anatomy' || c.kind === 'molecules') {
+  if (c.kind === 'anatomy' || c.kind === 'molecules' || c.kind === 'solar') {
     c.startle(point, zoneId); // which organ was touched
     return;
   }
@@ -544,6 +546,8 @@ function displayInfo() {
 // `?preview` = offline preview: never joins the network, so it can't answer
 // calibration or overwrite the real phone's screen info on the tracker.
 const preview = new URLSearchParams(location.search).has('preview');
+// Offline preview only: expose the scene for automated screenshots.
+if (preview) window.holoDebug = { creatures };
 const net = preview ? { send() {} } : connect({
   role: 'display',
   onStatus: (ok) => {
