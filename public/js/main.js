@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { HologramRenderer } from './hologram.js';
 import { getGlowTexture } from './butterfly.js';
 import { Jellyfish } from './jellyfish.js';
+import { Octopus } from './octopus.js';
 import { Particles } from './particles.js';
 import { connect } from './net.js';
 
@@ -9,9 +10,15 @@ const scene = new THREE.Scene();
 const holo = new HologramRenderer(document.getElementById('holo'), scene);
 const particles = new Particles();
 scene.add(particles.object);
+const ink = new Particles(500, { size: 0.5, drag: 1.9 }); // octopus ink clouds
+scene.add(ink.object);
 
-// ---- Jellyfish (hover at fixed spots so they're easy to touch) -----------
-const HUES = [190, 300, 160, 45];
+// ---- Creatures (hover at fixed spots so they're easy to touch) -----------
+const KINDS = {
+  octopus: { make: (o) => new Octopus(o), hues: [290, 330, 260, 20] },
+  jellyfish: { make: (o) => new Jellyfish(o), hues: [190, 300, 160, 45] },
+};
+let kind = KINDS[localStorage.getItem('holo-creature')] ? localStorage.getItem('holo-creature') : 'octopus';
 const HOME_Y = 0.2;
 // [x, z] home positions and scale for 1..4 jellyfish
 const LAYOUTS = [
@@ -21,13 +28,13 @@ const LAYOUTS = [
   { scale: 0.5, spots: [[-0.8, -0.8], [0.8, -0.8], [-0.8, 0.8], [0.8, 0.8]] },
 ];
 const creatures = [];
-function setCreatureCount(n) {
+function setCreatureCount(n, force = false) {
   n = Math.max(1, Math.min(LAYOUTS.length, n));
-  if (creatures.length === n) return;
+  if (creatures.length === n && !force) return;
   while (creatures.length) scene.remove(creatures.pop().object);
   const { scale, spots } = LAYOUTS[n - 1];
   spots.forEach(([x, z], i) => {
-    const j = new Jellyfish({ hue: HUES[i], scale, home: new THREE.Vector3(x, HOME_Y, z) });
+    const j = KINDS[kind].make({ hue: KINDS[kind].hues[i], scale, home: new THREE.Vector3(x, HOME_Y, z) });
     creatures.push(j);
     scene.add(j.object);
   });
@@ -44,15 +51,28 @@ function touch(p) {
   };
   let nearest = creatures[0];
   for (const c of creatures) if (dist(c) < dist(nearest)) nearest = c;
+  if (nearest.kind === 'octopus') {
+    if (dist(nearest) < 0.4) react(nearest, point);
+    return;
+  }
   particles.burst(point, nearest.hue);
   for (const c of creatures) if (dist(c) < 0.4) c.startle(point);
+}
+
+/** A creature's reaction to a touch: the octopus inks and hides, others sparkle. */
+function react(c, point) {
+  if (c.kind === 'octopus') {
+    if (c.startle(point)) ink.ink(c.inkPoint(), c.hue - 5);
+    return;
+  }
+  particles.burst(point, c.hue);
+  c.startle(point);
 }
 
 /** A creature was hit by a finger at `point`. */
 function hit(c, point) {
   if (calibrating) return; // don't react while the user is touching calibration dots
-  particles.burst(point, c.hue);
-  c.startle(point);
+  react(c, point);
 }
 
 /**
@@ -100,6 +120,13 @@ for (const el of inputs) {
     applySettings();
   });
 }
+const kindSel = document.getElementById('kind');
+kindSel.value = kind;
+kindSel.addEventListener('change', () => {
+  kind = kindSel.value;
+  localStorage.setItem('holo-creature', kind);
+  setCreatureCount(count, true);
+});
 document.getElementById('count').addEventListener('input', (e) => {
   count = Number(e.target.value);
   setCreatureCount(count);
@@ -363,6 +390,7 @@ function frame() {
   updateFingers();
   if (target.visible) targetMark.scale.setScalar(0.8 + 0.35 * Math.sin(clock.elapsedTime * 6));
   particles.update(dt);
+  ink.update(dt);
   holo.render();
   requestAnimationFrame(frame);
 }

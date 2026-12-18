@@ -11,7 +11,8 @@ const EDGE_FADE = 0.3;
  * Fading is done by darkening vertex colours (additive blending => black = invisible).
  */
 export class Particles {
-  constructor(count = 600) {
+  constructor(count = 600, { size = 0.12, drag = 1.8 } = {}) {
+    this.dragRate = drag;
     this.count = count;
     this.pos = new Float32Array(count * 3);
     this.col = new Float32Array(count * 3);
@@ -27,7 +28,7 @@ export class Particles {
     this.object = new THREE.Points(
       geo,
       new THREE.PointsMaterial({
-        size: 0.12,
+        size,
         map: getGlowTexture(),
         vertexColors: true,
         transparent: true,
@@ -58,8 +59,23 @@ export class Particles {
     }
   }
 
+  /**
+   * Octopus ink: a soft purple cloud that puffs out, drifts and slowly fades.
+   * (Additive glow, so "dark" ink is shown as deep purple light.)
+   */
+  ink(point, hue = 285, n = 85) {
+    const v = new THREE.Vector3();
+    const c = new THREE.Color();
+    for (let k = 0; k < n; k++) {
+      v.randomDirection().multiplyScalar(0.35 + Math.random() * 1.2);
+      v.y = v.y * 0.6 - 0.15; // billow out and a little downward, like a squirt
+      c.setHSL((hue + (Math.random() - 0.5) * 30) / 360, 0.85, 0.1 + Math.random() * 0.16);
+      this.spawn(point, v, c, 1.8 + Math.random() * 1.6);
+    }
+  }
+
   update(dt) {
-    const drag = Math.exp(-dt * 1.8);
+    const drag = Math.exp(-dt * this.dragRate);
     for (let i = 0; i < this.count; i++) {
       if (this.life[i] <= 0) {
         this.col[i * 3] = this.col[i * 3 + 1] = this.col[i * 3 + 2] = 0;
