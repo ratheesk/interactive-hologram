@@ -37,55 +37,97 @@ function mantleMaterial(color, strength) {
   });
 }
 
-/** Mantle (head) profile from the bottom opening up over the rounded top. */
+/** Mantle (head) profile: a round, chubby head. */
 function mantleProfile() {
   const pts = [];
   for (let i = 0; i <= 28; i++) {
     const t = i / 28; // 0 = bottom, 1 = top
     const a = t * Math.PI;
-    const r = 0.52 * Math.sin(a) ** 0.9 * (0.75 + 0.35 * t) + 0.18 * (1 - t) ** 3;
-    pts.push(new THREE.Vector2(Math.max(r, 0.001), 1.15 * (1 - Math.cos(a)) / 2));
+    const r = 0.6 * Math.sin(a) ** 0.75 * (0.85 + 0.2 * t) + 0.2 * (1 - t) ** 3;
+    pts.push(new THREE.Vector2(Math.max(r, 0.001), (1.0 * (1 - Math.cos(a))) / 2));
   }
   return pts;
 }
 
 const ease = (t) => t * t * (3 - 2 * t); // smoothstep
 
-/** Octopus eye: glowing amber iris with a dark horizontal slit pupil and a highlight. */
-let eyeTexture;
-function getEyeTexture() {
-  if (eyeTexture) return eyeTexture;
+/**
+ * Cute face parts, drawn on canvases. The face is a billboard at the centre of
+ * the head, so every pyramid view sees it facing them.
+ */
+const faceCache = {};
+function canvasTexture(key, w, h, draw) {
+  if (faceCache[key]) return faceCache[key];
   const c = document.createElement('canvas');
-  c.width = c.height = 128;
-  const ctx = c.getContext('2d');
-  // Soft outer glow.
-  const glow = ctx.createRadialGradient(64, 64, 30, 64, 64, 64);
-  glow.addColorStop(0, 'rgba(255, 220, 140, 0.55)');
-  glow.addColorStop(1, 'rgba(255, 200, 120, 0)');
-  ctx.fillStyle = glow;
-  ctx.fillRect(0, 0, 128, 128);
-  // Iris.
-  const iris = ctx.createRadialGradient(64, 64, 6, 64, 64, 36);
-  iris.addColorStop(0, '#fff6c8');
-  iris.addColorStop(0.55, '#ffc24a');
-  iris.addColorStop(1, '#d46a1a');
-  ctx.fillStyle = iris;
-  ctx.beginPath();
-  ctx.arc(64, 64, 36, 0, Math.PI * 2);
-  ctx.fill();
-  // Horizontal slit pupil (rounded bar).
-  ctx.fillStyle = '#05010a';
-  ctx.beginPath();
-  ctx.ellipse(64, 66, 27, 8, 0, 0, Math.PI * 2);
-  ctx.fill();
-  // Highlight.
-  ctx.fillStyle = 'rgba(255,255,255,0.95)';
-  ctx.beginPath();
-  ctx.arc(52, 50, 6, 0, Math.PI * 2);
-  ctx.fill();
-  eyeTexture = new THREE.CanvasTexture(c);
-  eyeTexture.colorSpace = THREE.SRGBColorSpace;
-  return eyeTexture;
+  c.width = w;
+  c.height = h;
+  draw(c.getContext('2d'));
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return (faceCache[key] = t);
+}
+
+/** Big round shiny eyes (open) — or squeezed shut "> <" when startled. */
+function eyesTexture(shut) {
+  return canvasTexture(shut ? 'eyes-shut' : 'eyes', 256, 128, (ctx) => {
+    for (const cx of [68, 188]) {
+      if (shut) {
+        // > <
+        ctx.strokeStyle = '#2a0b2e';
+        ctx.lineWidth = 12;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        const dir = cx < 128 ? 1 : -1;
+        ctx.beginPath();
+        ctx.moveTo(cx - 20 * dir, 40);
+        ctx.lineTo(cx + 18 * dir, 64);
+        ctx.lineTo(cx - 20 * dir, 88);
+        ctx.stroke();
+        continue;
+      }
+      // Dark glossy eye.
+      const g = ctx.createRadialGradient(cx - 6, 56, 4, cx, 64, 40);
+      g.addColorStop(0, '#4a1c55');
+      g.addColorStop(1, '#14041a');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.ellipse(cx, 64, 34, 40, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // Sparkles: one big, one small.
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(cx - 11, 48, 12, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(cx + 12, 80, 6, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  });
+}
+
+/** Rosy cheeks and a small smile. */
+function cheeksTexture() {
+  return canvasTexture('cheeks', 256, 128, (ctx) => {
+    for (const cx of [46, 210]) {
+      const g = ctx.createRadialGradient(cx, 64, 2, cx, 64, 30);
+      g.addColorStop(0, 'rgba(255, 120, 170, 0.9)');
+      g.addColorStop(1, 'rgba(255, 120, 170, 0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.ellipse(cx, 64, 30, 18, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    // Little "w" smile.
+    ctx.strokeStyle = '#3a0f3c';
+    ctx.lineWidth = 7;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.arc(116, 50, 12, 0.15 * Math.PI, 0.9 * Math.PI);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(140, 50, 12, 0.1 * Math.PI, 0.85 * Math.PI);
+    ctx.stroke();
+  });
 }
 
 /**
@@ -105,8 +147,9 @@ export class Octopus {
     this.object.position.copy(home);
     this.size = scale;
 
-    const col = new THREE.Color().setHSL(hue / 360, 0.95, 0.55);
-    const armCol = new THREE.Color().setHSL(((hue + 15) % 360) / 360, 0.9, 0.6);
+    // Soft pastel tones read as "cute".
+    const col = new THREE.Color().setHSL(hue / 360, 0.85, 0.62);
+    const armCol = new THREE.Color().setHSL(((hue + 12) % 360) / 360, 0.8, 0.6);
 
     // Body: mantle + inner glow + eyes. Lifted so the arms hang below the origin.
     this.body = new THREE.Group();
@@ -116,15 +159,19 @@ export class Octopus {
     this.glow = new THREE.Sprite(new THREE.SpriteMaterial({ ...additive, map: getGlowTexture(), color: col, opacity: 0.35 }));
     this.glow.scale.setScalar(1.9);
     this.glow.position.y = 0.55;
-    // Eyes on either side of the lower mantle, slightly forward. Normal (not
-    // additive) blending so the dark slit pupils actually show.
-    this.eyes = [-1, 1].map((sx) => {
-      const e = new THREE.Sprite(new THREE.SpriteMaterial({ map: getEyeTexture(), transparent: true, depthWrite: false }));
-      e.scale.setScalar(0.42);
-      e.position.set(sx * 0.33, 0.38, 0.32);
-      e.renderOrder = 2; // draw over the glowing mantle
-      return e;
-    });
+    // Face: billboards at the head's centre so every view sees it face-on.
+    // Normal blending so the dark eyes and smile show against the glow.
+    const faceMat = (map) => new THREE.SpriteMaterial({ map, transparent: true, depthWrite: false, depthTest: false });
+    this.eyeOpen = eyesTexture(false);
+    this.eyeShut = eyesTexture(true);
+    this.eyeSprite = new THREE.Sprite(faceMat(this.eyeOpen));
+    this.eyeSprite.position.set(0, 0.52, 0);
+    this.eyeSprite.renderOrder = 3;
+    this.cheeks = new THREE.Sprite(faceMat(cheeksTexture()));
+    this.cheeks.position.set(0, 0.3, 0);
+    this.cheeks.scale.set(0.95, 0.47, 1);
+    this.cheeks.renderOrder = 3;
+    this.eyes = [this.eyeSprite, this.cheeks];
     this.nextBlink = 2 + Math.random() * 3;
     this.body.add(this.mantle, this.glow, ...this.eyes);
     this.object.add(this.body);
@@ -141,9 +188,9 @@ export class Octopus {
         colors.set([armCol.r * f, armCol.g * f, armCol.b * f], j * 3);
       }
       geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-      const pts = new THREE.Points(geo, new THREE.PointsMaterial({ ...additive, size: 0.14, map: getGlowTexture(), vertexColors: true }));
+      const pts = new THREE.Points(geo, new THREE.PointsMaterial({ ...additive, size: 0.15, map: getGlowTexture(), vertexColors: true }));
       pts.frustumCulled = false;
-      this.arms.push({ pts, angle: (i / 8) * Math.PI * 2 + 0.2, phase: i * 0.9 + seed, len: 1.15 + 0.12 * Math.sin(i * 1.7) });
+      this.arms.push({ pts, angle: (i / 8) * Math.PI * 2 + 0.2, phase: i * 0.9 + seed, len: 0.95 + 0.08 * Math.sin(i * 1.7) });
       this.object.add(pts);
     }
 
@@ -215,15 +262,19 @@ export class Octopus {
     this.mantle.material.uniforms.uStrength.value = 1 - 0.8 * h;
     this.mantle.material.uniforms.uFlash.value = this.flash;
     this.glow.material.opacity = (0.35 + 0.4 * this.flash) * (1 - 0.8 * h);
-    // Eyes: occasional blink (squash vertically), wide open when startled, fade when hiding.
+    // Face: blink now and then; "> <" while inking/hiding; fade when hidden.
     this.nextBlink -= dt;
     if (this.nextBlink < -0.16) this.nextBlink = 2 + Math.random() * 4;
-    const blink = this.nextBlink < 0 ? Math.abs(Math.sin((this.nextBlink / 0.16) * Math.PI)) * 0.9 : 0;
-    const wide = 1 + 0.35 * this.flash;
-    for (const e of this.eyes) {
-      e.scale.set(0.42 * wide, 0.42 * wide * (1 - blink), 1);
-      e.material.opacity = 1 - h;
+    const blink = this.nextBlink < 0 ? Math.abs(Math.sin((this.nextBlink / 0.16) * Math.PI)) * 0.85 : 0;
+    const startled = this.state === 'inking' || this.state === 'hidden';
+    const map = startled ? this.eyeShut : this.eyeOpen;
+    if (this.eyeSprite.material.map !== map) {
+      this.eyeSprite.material.map = map;
+      this.eyeSprite.material.needsUpdate = true;
     }
+    // (The face is part of the body, which already shrinks/breathes.)
+    this.eyeSprite.scale.set(0.92, 0.46 * (startled ? 1 : 1 - blink), 1);
+    for (const e of this.eyes) e.material.opacity = 1 - 0.85 * h;
 
     const bob = 0.06 * Math.sin(this.time * 1.3) * (1 - h);
     const sink = -1.1 * h; // down inside the pyramid
@@ -239,8 +290,8 @@ export class Octopus {
       const ca = Math.cos(arm.angle);
       const sa = Math.sin(arm.angle);
       const L = arm.len * (1 - 0.85 * h);
-      const curl = 2.2 + 1.2 * Math.sin(this.time * 0.8 + arm.phase) + 2.5 * h; // tighter when hiding
-      let rho = 0.22 * (1 - 0.6 * h);
+      const curl = 3.4 + 1.4 * Math.sin(this.time * 0.8 + arm.phase) + 2.5 * h; // curly tips; tighter when hiding
+      let rho = 0.3 * (1 - 0.6 * h);
       let y = 0.08;
       const step = L / this.SEG;
       for (let j = 0; j < this.SEG; j++) {
