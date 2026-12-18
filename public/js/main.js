@@ -6,11 +6,16 @@ import { Octopus } from './octopus.js';
 import { ChristmasTree } from './tree.js';
 import { Heart } from './heart.js';
 import { JetEngine } from './engine.js';
+import { DSALogo } from './logo.js';
 import { Particles } from './particles.js';
 import { connect } from './net.js';
 
 const scene = new THREE.Scene();
 const holo = new HologramRenderer(document.getElementById('holo'), scene);
+// Before each pyramid view is drawn, let creatures turn text toward that view.
+holo.onBeforeView = (cam) => {
+  for (const c of creatures) c.faceCamera?.(cam);
+};
 const particles = new Particles();
 scene.add(particles.object);
 const ink = new Particles(500, { size: 0.5, drag: 1.9 }); // octopus ink clouds
@@ -41,10 +46,11 @@ const KINDS = {
   tree: { make: (o) => new ChristmasTree(o), hues: [130, 140, 120, 150] },
   heart: { make: (o) => new Heart(o), hues: [350, 350, 350, 350] },
   engine: { make: (o) => new JetEngine(o), hues: [195, 195, 195, 195] },
+  logo: { make: (o) => new DSALogo(o), hues: [275, 275, 275, 275] },
   octopus: { make: (o) => new Octopus(o), hues: [290, 330, 260, 20] },
   jellyfish: { make: (o) => new Jellyfish(o), hues: [190, 300, 160, 45] },
 };
-let kind = KINDS[localStorage.getItem('holo-creature')] ? localStorage.getItem('holo-creature') : 'tree';
+let kind = KINDS[localStorage.getItem('holo-creature')] ? localStorage.getItem('holo-creature') : 'logo';
 const HOME_Y = 0.2;
 // [x, z] home positions and scale for 1..4 jellyfish
 const LAYOUTS = [
@@ -77,7 +83,7 @@ function touch(p) {
   };
   let nearest = creatures[0];
   for (const c of creatures) if (dist(c) < dist(nearest)) nearest = c;
-  if (['octopus', 'tree', 'heart', 'engine'].includes(nearest.kind)) {
+  if (['octopus', 'tree', 'heart', 'engine', 'logo'].includes(nearest.kind)) {
     if (dist(nearest) < 0.4) react(nearest, point);
     return;
   }
@@ -87,6 +93,10 @@ function touch(p) {
 
 /** A creature's reaction to a touch: the octopus inks and hides, others sparkle. */
 function react(c, point) {
+  if (c.kind === 'logo') {
+    c.startle(point);
+    return;
+  }
   if (c.kind === 'engine') {
     c.startle(point);
     return;

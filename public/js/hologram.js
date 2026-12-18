@@ -104,6 +104,7 @@ export class HologramRenderer {
     for (const v of this.views) {
       r.setRenderTarget(v.target);
       r.clear();
+      this.onBeforeView?.(v.cam); // e.g. turn billboard text toward this view
       r.render(this.scene, v.cam);
     }
     r.setRenderTarget(null);
