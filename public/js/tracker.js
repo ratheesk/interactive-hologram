@@ -679,7 +679,7 @@ async function calibrate() {
       report.push(`${p.cam.label}: ${p.side} face, ${p.colour} dots, ${err.toFixed(1)} px`);
     }
     const ok = cams.filter((c) => c.calib).length;
-    setStatus(`Calibrated — ${report.join(' · ')}. Now do the finger step.`, ok ? 'ok' : 'err');
+    setStatus(ok ? `Calibrated — ${report.join(' · ')}. Now do the finger step.` : `Calibration failed — ${report.join(' · ')}.`, ok ? 'ok' : 'err');
   } catch (e) {
     setStatus([e.message, ...report].join(' · '), 'err');
   } finally {
