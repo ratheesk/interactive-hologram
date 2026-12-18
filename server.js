@@ -7,6 +7,7 @@ import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import qrcode from 'qrcode-terminal';
+import QRCode from 'qrcode';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT) || 8080;
@@ -50,6 +51,22 @@ function saveDebug(req, res) {
 
 const server = http.createServer((req, res) => {
   if (req.method === 'POST' && req.url.startsWith('/debug/save')) return saveDebug(req, res);
+  // Phone page address on the Wi-Fi network, as JSON and as a QR code (SVG).
+  const route = req.url.split('?')[0];
+  if (route === '/api/phone-url') {
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    return res.end(JSON.stringify({ urls: lanAddresses().map((ip) => `http://${ip}:${PORT}`) }));
+  }
+  if (route === '/phone-qr.svg') {
+    const ip = lanAddresses()[0];
+    if (!ip) return res.writeHead(404).end('Not on a network');
+    QRCode.toString(`http://${ip}:${PORT}`, { type: 'svg', margin: 2, color: { dark: '#000', light: '#fff' } }, (err, svg) => {
+      if (err) return res.writeHead(500).end(String(err));
+      res.writeHead(200, { 'Content-Type': 'image/svg+xml', 'Cache-Control': 'no-cache' });
+      res.end(svg);
+    });
+    return;
+  }
   let urlPath = decodeURIComponent(new URL(req.url, 'http://x').pathname);
   if (urlPath === '/') urlPath = '/index.html';
   if (urlPath === '/control') urlPath = '/control.html';
