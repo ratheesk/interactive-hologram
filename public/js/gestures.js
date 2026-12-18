@@ -189,9 +189,17 @@ export class GestureController {
     this.leftHand = left;
     if (left) {
       const lp = GestureController.prototype.classify.call(this.leftPose, left.wl);
-      this.modifier = lp === 'fist' ? 'zoomIn' : lp === 'v' || lp === 'two' ? 'zoomOut' : null; // loose V counts too
+      const want = lp === 'fist' ? 'zoomIn' : lp === 'v' || lp === 'two' ? 'zoomOut' : null; // loose V counts too
+      // The left pose must be held steadily (~0.4 s) to count, so a hand that's
+      // just passing through or curling at rest doesn't turn a click into a zoom.
+      if (want && want === this.leftWant) this.leftHeld += dt;
+      else this.leftHeld = 0;
+      this.leftWant = want;
+      this.modifier = want && this.leftHeld > 0.4 ? want : null;
     } else {
       this.modifier = null;
+      this.leftWant = null;
+      this.leftHeld = 0;
       this.leftPose.label = 'none';
       this.leftPose.candidate = null;
     }
@@ -301,8 +309,8 @@ export class GestureController {
     }
 
     // 🤏 pinch, acted on at RELEASE (the pointer holds still meanwhile):
-    //   left hand ✊ / ✌ held -> zoom in / out at the pointer; otherwise a click
-    //   (quick pinches only). Not during a sign or fist.
+    //   left hand ✊ / ✌ held -> zoom in / out at the pointer; otherwise a click.
+    //   Not during a sign or fist.
     const r = pinchRatio(wl);
     if (!this.pinched && r < 0.3 && !this.sign && label !== 'fist') {
       this.pinched = true;
@@ -312,7 +320,7 @@ export class GestureController {
       if (r > 0.45) {
         this.pinched = false;
         if (this.modifier) ev.zoom = this.modifier === 'zoomIn' ? 1.5 : 1 / 1.5;
-        else if (this.pinchTime < 0.6) ev.clicked = true;
+        else ev.clicked = true; // any pinch length: release = click
       }
     }
     return ev;

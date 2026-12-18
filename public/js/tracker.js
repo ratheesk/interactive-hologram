@@ -1134,6 +1134,13 @@ function trackGestures(dt) {
   }
   if (ev.rotate) net.send({ type: 'rotate', delta: ev.rotate });
   if (ev.zoom) net.send({ type: 'zoom', factor: ev.zoom, p }); // left ✊/✌ + right pinch: zoom at the pointer
+  // Recent gesture events, for debugging from the console (window.gestureLog).
+  if (ev.clicked || ev.zoom || ev.toggled || ev.grab || ev.release || ev.resume) {
+    const log = (window.gestureLog ||= []);
+    log.push({ t: new Date().toLocaleTimeString(), ...ev, p, right: gestures.label, left: gestures.leftPose.label, modifier: gestures.modifier });
+    if (log.length > 50) log.shift();
+  }
+  window.gestureState = gestures;
   if (ev.grab || ev.release) net.send({ type: 'spin', auto: false }); // grabbed / let go: no auto-rotation
   if (ev.resume) net.send({ type: 'spin', auto: true }); // ✌: rotate again
   if (ev.toggled) setStatus(gestures.on ? 'Gesture control ON — move your pointing finger; pinch to click; 3 fingers to stop.' : 'Gesture control OFF — hold ✌ to start.', gestures.on ? 'ok' : '');
