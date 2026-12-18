@@ -360,9 +360,42 @@ class Cam {
       for (const k of TIPS) {
         tips[k] = { x: (lm[k].x + (lm[k].x - lm[k - 1].x) * ext) * W, y: (lm[k].y + (lm[k].y - lm[k - 1].y) * ext) * H };
       }
-      return { ...s, lm, wl, dist, tips };
+      // Handedness. MediaPipe assumes a mirrored (selfie) image; our camera image
+      // is not mirrored, so its "Left"/"Right" labels are swapped here.
+      const hd = (res.handedness || res.handednesses || [])[i]?.[0];
+      const rawRight = hd ? (hd.categoryName === 'Left' ? hd.score : 1 - hd.score) : 0.5; // P(person's right hand)
+      return { ...s, lm, wl, dist, tips, rawRight };
     });
     this.smooth.length = this.lastHands.length;
+    this.updateSides();
+  }
+
+  /**
+   * Smooth left/right over time: each hand is matched to the nearest hand from
+   * the previous frame (by wrist position) and its right-hand probability is
+   * averaged, so one uncertain frame doesn't flip the label.
+   */
+  updateSides() {
+    const prev = this.sideTracks || [];
+    const next = [];
+    for (const h of this.lastHands) {
+      const w = h.lm[0];
+      let match = null;
+      let bestD = 0.15; // in normalised image units
+      for (const t of prev) {
+        const d = Math.hypot(t.x - w.x, t.y - w.y);
+        if (d < bestD && !next.includes(t)) {
+          bestD = d;
+          match = t;
+        }
+      }
+      const p = match ? match.p + (h.rawRight - match.p) * 0.25 : h.rawRight;
+      const t = { x: w.x, y: w.y, p };
+      next.push(t);
+      h.side = p >= 0.5 ? 'right' : 'left';
+      h.sideConfidence = Math.abs(p - 0.5) * 2;
+    }
+    this.sideTracks = next;
   }
 
   /** The hand whose chosen fingertip is closest to the hologram. */
@@ -422,8 +455,10 @@ class Cam {
 
     const best = this.bestHand();
     for (const h of this.lastHands) {
-      octx.strokeStyle = 'rgba(255,255,255,0.7)';
-      octx.lineWidth = 2;
+      // Right hand green, left hand orange (skeleton + label at the wrist).
+      const sideCol = h.side === 'right' ? '120,255,170' : '255,170,80';
+      octx.strokeStyle = `rgba(${sideCol},0.85)`;
+      octx.lineWidth = 3;
       octx.beginPath();
       for (const [a, b] of BONES) {
         octx.moveTo(h.lm[a].x * W, h.lm[a].y * H);
@@ -435,6 +470,17 @@ class Cam {
       octx.beginPath();
       octx.arc(h.x, h.y, 12, 0, Math.PI * 2);
       octx.stroke();
+      const wx = h.lm[0].x * W;
+      const wy = h.lm[0].y * H + 34;
+      const text = h.side === 'right' ? 'RIGHT' : 'LEFT';
+      octx.font = 'bold 28px system-ui';
+      const tw = octx.measureText(text).width;
+      octx.fillStyle = 'rgba(0,0,0,0.6)';
+      octx.fillRect(wx - tw / 2 - 10, wy - 26, tw + 20, 36);
+      octx.fillStyle = `rgb(${sideCol})`;
+      octx.textAlign = 'center';
+      octx.fillText(text, wx, wy);
+      octx.textAlign = 'start';
     }
 
     const boost = this.boost > 1.15 ? ` · brightened ×${this.boost.toFixed(1)} for hands` : '';

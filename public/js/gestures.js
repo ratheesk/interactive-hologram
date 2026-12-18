@@ -178,7 +178,7 @@ export class GestureController {
       return ev;
     }
     const { lm, wl } = pick.h;
-    this.hand = { x: lm[WRIST].x, y: lm[WRIST].y, size: pick.size, lm };
+    this.hand = { x: lm[WRIST].x, y: lm[WRIST].y, size: pick.size, lm, side: pick.h.side };
     const label = this.classify(wl);
     this.sign = label === 'v' || label === 'three' ? label : null;
 
@@ -277,7 +277,7 @@ export class GestureController {
   /** Snapshot for debug recordings. */
   debug() {
     return {
-      on: this.on, label: this.label, grabbing: this.grabbing, paused: this.paused, curls: { ...this.curls },
+      on: this.on, label: this.label, side: this.hand?.side, grabbing: this.grabbing, paused: this.paused, curls: { ...this.curls },
       fingers: { ...this.fingerState }, pointer: this.pointer, pinched: this.pinched,
     };
   }
