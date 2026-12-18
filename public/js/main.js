@@ -289,6 +289,66 @@ function updateFingers() {
 }
 const insideSince = new Map(); // creature -> time the finger entered its zone
 
+// ---- Gesture pointer (mid-air control from the laptop tracker) ------------
+// A glowing ring that follows the user's pointing finger; a pinch clicks.
+const pointer = new THREE.Sprite(new THREE.SpriteMaterial({
+  map: (() => {
+    const c = document.createElement('canvas');
+    c.width = c.height = 128;
+    const g = c.getContext('2d');
+    g.strokeStyle = '#ffffff';
+    g.lineWidth = 10;
+    g.shadowColor = '#7fe8ff';
+    g.shadowBlur = 16;
+    g.beginPath();
+    g.arc(64, 64, 40, 0, Math.PI * 2);
+    g.stroke();
+    g.fillStyle = '#ffffff';
+    g.beginPath();
+    g.arc(64, 64, 8, 0, Math.PI * 2);
+    g.fill();
+    return new THREE.CanvasTexture(c);
+  })(),
+  color: 0x9ff0ff, transparent: true, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending, opacity: 0,
+}));
+pointer.renderOrder = 10;
+pointer.scale.setScalar(0.4);
+scene.add(pointer);
+let pointerMsg = { on: false };
+let pointerAt = 0;
+
+function handlePointer(msg) {
+  pointerMsg = msg;
+  pointerAt = performance.now();
+  if (msg.on && msg.p) pointer.position.lerp(new THREE.Vector3(msg.p.x, msg.p.y, msg.p.z), 0.6);
+}
+
+function updatePointer(dt) {
+  const show = pointerMsg.on && performance.now() - pointerAt < 600;
+  const target = show ? 1 : 0;
+  pointer.material.opacity += (target - pointer.material.opacity) * Math.min(1, dt * 8);
+  const size = pointerMsg.pinch ? 0.28 : 0.4;
+  pointer.scale.setScalar(pointer.scale.x + (size - pointer.scale.x) * Math.min(1, dt * 12));
+  pointer.material.color.set(pointerMsg.pinch ? 0xffdd55 : 0x9ff0ff);
+}
+
+/** A pinch click along the viewer's line of sight: hit whatever's under the pointer. */
+function handleClick(msg) {
+  if (calibrating) return;
+  const p = new THREE.Vector3(msg.p.x, msg.p.y, msg.p.z);
+  particles.burst(p, 195, 26); // ripple where you clicked
+  const o = new THREE.Vector3(msg.o.x, msg.o.y, msg.o.z);
+  const d = new THREE.Vector3(msg.d.x, msg.d.y, msg.d.z).normalize();
+  for (const c of creatures) {
+    const z = c.hitZone();
+    const { dist, point } = rayToSegment(o, d, z.a, z.b);
+    if (dist < z.r) {
+      react(c, point);
+      break;
+    }
+  }
+}
+
 // ---- Calibration mode (driven by the laptop tracker) ---------------------
 const calibEl = document.getElementById('calib');
 // Finger-calibration target: one virtual pyramid shaped and oriented exactly like
@@ -401,6 +461,8 @@ const net = preview ? { send() {} } : connect({
   onMessage: (msg) => {
     if (msg.type === 'touch') touch(msg);
     if (msg.type === 'fingers') handleFingers(msg.list);
+    if (msg.type === 'pointer') handlePointer(msg);
+    if (msg.type === 'click') handleClick(msg);
     if (msg.type === 'request-info') net.send(displayInfo());
     if (msg.type === 'calib-marker') calibMarker(msg);
     if (msg.type === 'calib-target') calibTarget(msg);
@@ -437,6 +499,7 @@ function frame() {
   const dt = Math.min(clock.getDelta(), 0.05);
   for (const b of creatures) b.update(dt);
   updateFingers();
+  updatePointer(dt);
   if (target.visible) targetMark.scale.setScalar(0.8 + 0.35 * Math.sin(clock.elapsedTime * 6));
   particles.update(dt);
   ink.update(dt);

@@ -16,6 +16,7 @@
 import { HandLandmarker, FilesetResolver } from '/vendor/mediapipe/vision_bundle.mjs';
 import * as M from './calib-math.js';
 import { connect } from './net.js';
+import { GestureController } from './gestures.js';
 
 const $ = (id) => document.getElementById(id);
 const grab = document.createElement('canvas');
@@ -359,7 +360,7 @@ class Cam {
       for (const k of TIPS) {
         tips[k] = { x: (lm[k].x + (lm[k].x - lm[k - 1].x) * ext) * W, y: (lm[k].y + (lm[k].y - lm[k - 1].y) * ext) * H };
       }
-      return { ...s, lm, dist, tips };
+      return { ...s, lm, wl, dist, tips };
     });
     this.smooth.length = this.lastHands.length;
   }
@@ -1065,9 +1066,40 @@ function filter3(p) {
   return { ...smooth3 };
 }
 
+// ---------------------------------------------------------------- gestures
+const gestures = new GestureController();
+let lastTrack = performance.now();
+const mode = () => $('mode').value; // 'touch' | 'gesture'
+
+/** Gesture mode: ✌ toggles control, the index finger moves a pointer, a pinch clicks. */
+function trackGestures(dt) {
+  const cam = cams.find((c) => c.calib) || cams[0];
+  if (!cam) return;
+  const ev = gestures.update(cam.lastHands, cam.W, cam.H, dt);
+  // The pointer lives in the plane facing the viewer, through the hologram centre.
+  const v = viewerDir();
+  const right = { x: v.z, z: -v.x };
+  const { x, y } = gestures.pointer;
+  const p = { x: right.x * x, y, z: right.z * x };
+  net.send({ type: 'pointer', on: gestures.on, p, pinch: gestures.pinched });
+  if (ev.clicked) {
+    // Click along the viewer's line of sight through the pointer.
+    net.send({ type: 'click', p, o: { x: p.x + v.x * 20, y: p.y, z: p.z + v.z * 20 }, d: { x: -v.x, y: 0, z: -v.z } });
+  }
+  if (ev.toggled) setStatus(gestures.on ? 'Gesture control ON — move your pointing finger; pinch to click; ✌ to stop.' : 'Gesture control OFF — show ✌ (hold) to start.', gestures.on ? 'ok' : '');
+}
+
 function track() {
   for (const c of cams) c.detect();
+  const now = performance.now();
+  const dt = Math.min(0.1, (now - lastTrack) / 1000);
+  lastTrack = now;
   fused = null;
+  if (mode() === 'gesture') {
+    fingersOut = [];
+    if (!busy) trackGestures(dt);
+    return;
+  }
   if (!display || busy) {
     fingersOut = [];
     return;
@@ -1107,6 +1139,28 @@ function track() {
 // ---------------------------------------------------------------- drawing
 function drawAll() {
   for (const c of cams) c.draw();
+  if (mode() === 'gesture' && cams[0]) {
+    const cam = cams.find((c) => c.calib) || cams[0];
+    const ctx = cam.octx;
+    const h = gestures.hand;
+    if (h) {
+      // Ring around the followed hand's index fingertip.
+      const tip = h.lm[8];
+      ctx.strokeStyle = gestures.on ? (gestures.pinched ? '#ffdd33' : '#33ff99') : '#ffffff';
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.arc(tip.x * cam.W, tip.y * cam.H, gestures.pinched ? 14 : 22, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    const msg = gestures.on
+      ? (gestures.pinched ? '● CLICK' : 'CONTROL ON  ·  pinch = click  ·  ✌ = stop')
+      : (h ? (gestures.vTime > 0 ? 'Hold ✌ …' : 'Show ✌ to start') : 'No hand in view');
+    ctx.font = 'bold 34px system-ui';
+    ctx.fillStyle = 'rgba(0,0,0,0.55)';
+    ctx.fillRect(16, 16, ctx.measureText(msg).width + 28, 52);
+    ctx.fillStyle = gestures.on ? '#33ff99' : '#ffffff';
+    ctx.fillText(msg, 30, 54);
+  }
   const calibrated = cams.filter((c) => c.calib).length;
   let mode;
   if (fused) mode = '3D fingertip from 2 cameras ✓';
@@ -1232,7 +1286,7 @@ async function main() {
   const opts = (delegate) => ({
     baseOptions: { modelAssetPath: '/models/hand_landmarker.task', delegate },
     runningMode: 'VIDEO',
-    numHands: 2,
+    numHands: 4, // several people may be in view; gestures follow the closest
     // Lower than the 0.5 defaults: hands reaching into the pyramid are often
     // partly hidden or seen edge-on, and we'd rather keep tracking them.
     minHandDetectionConfidence: 0.3,
@@ -1261,6 +1315,12 @@ $('calibrate').addEventListener('click', calibrate);
 $('finger').addEventListener('click', fingerCalibrate);
 $('record').addEventListener('click', () => recordDebug(15));
 $('gate').addEventListener('input', () => ($('gateVal').textContent = $('gate').value));
+$('mode').value = localStorage.getItem('holo-mode') || 'touch';
+$('mode').addEventListener('change', () => {
+  localStorage.setItem('holo-mode', $('mode').value);
+  if (mode() === 'touch') net.send({ type: 'pointer', on: false });
+  setStatus(mode() === 'gesture' ? 'Gesture mode — show ✌ (hold) to start controlling.' : 'Touch mode — touch the hologram inside the pyramid.');
+});
 $('viewer').value = localStorage.getItem('holo-viewer') || 'opposite';
 $('viewer').addEventListener('change', () => localStorage.setItem('holo-viewer', $('viewer').value));
 main().catch((e) => setStatus(`Error: ${e.message}`, 'err'));
