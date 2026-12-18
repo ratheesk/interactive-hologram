@@ -80,18 +80,31 @@ function setCreatureCount(n, force = false) {
 }
 
 // ---- Interaction (tap-to-test, control page, and hand tracking) ---------
+/**
+ * A creature's touch zones. Most have one (hitZone); some, like the anatomy
+ * model, have one per part (hitZones) with an id saying which part it is.
+ */
+function zonesOf(c) {
+  return c.hitZones ? c.hitZones() : [{ ...c.hitZone(), id: null }];
+}
+
 /** A fingertip touched the hologram volume at world point p. */
 function touch(p) {
   if (!creatures[0].object.visible) return;
   const point = new THREE.Vector3(p.x, p.y, p.z);
-  const dist = (c) => {
-    const z = c.hitZone();
-    return new THREE.Line3(z.a, z.b).closestPointToPoint(point, true, new THREE.Vector3()).distanceTo(point) - z.r;
-  };
-  let nearest = creatures[0];
-  for (const c of creatures) if (dist(c) < dist(nearest)) nearest = c;
+  const zoneDist = (z) => new THREE.Line3(z.a, z.b).closestPointToPoint(point, true, new THREE.Vector3()).distanceTo(point) - z.r;
+  let best = null;
+  for (const c of creatures) {
+    for (const z of zonesOf(c)) {
+      const d = zoneDist(z);
+      if (!best || d < best.d) best = { c, z, d };
+    }
+  }
+  if (!best) return;
+  const nearest = best.c;
+  const dist = (c) => Math.min(...zonesOf(c).map(zoneDist));
   if (['octopus', 'tree', 'heart', 'engine', 'logo', 'anatomy'].includes(nearest.kind)) {
-    if (dist(nearest) < 0.4) react(nearest, point);
+    if (best.d < 0.4) react(nearest, point, best.z.id);
     return;
   }
   particles.burst(point, nearest.hue);
@@ -99,9 +112,9 @@ function touch(p) {
 }
 
 /** A creature's reaction to a touch: the octopus inks and hides, others sparkle. */
-function react(c, point) {
+function react(c, point, zoneId = null) {
   if (c.kind === 'anatomy') {
-    c.startle(point);
+    c.startle(point, zoneId); // which organ was touched
     return;
   }
   if (c.kind === 'logo') {
@@ -130,9 +143,9 @@ function react(c, point) {
 }
 
 /** A creature was hit by a finger at `point`. */
-function hit(c, point) {
+function hit(c, point, zoneId = null) {
   if (calibrating) return; // don't react while the user is touching calibration dots
-  react(c, point);
+  react(c, point, zoneId);
 }
 
 /**
@@ -269,22 +282,30 @@ function updateFingers() {
   });
   const now = performance.now();
   for (const c of creatures) {
-    const z = c.hitZone();
     let inside = null;
-    for (const f of fingers) {
-      if (!f.near) continue;
-      if (f.exact) {
-        // Two cameras: a real 3D fingertip, so test the point itself.
-        const p = new THREE.Vector3(f.p.x, f.p.y, f.p.z);
-        const onAxis = new THREE.Line3(z.a, z.b).closestPointToPoint(p, true, new THREE.Vector3());
-        if (onAxis.distanceTo(p) < z.r) inside = p;
-        continue;
+    let insideZone = null;
+    let bestRatio = Infinity; // pick the zone the finger is most centred in
+    for (const z of zonesOf(c)) {
+      for (const f of fingers) {
+        if (!f.near) continue;
+        let dist;
+        let point;
+        if (f.exact) {
+          // Two cameras: a real 3D fingertip, so test the point itself.
+          point = new THREE.Vector3(f.p.x, f.p.y, f.p.z);
+          dist = new THREE.Line3(z.a, z.b).closestPointToPoint(point, true, new THREE.Vector3()).distanceTo(point);
+        } else {
+          // One camera: the fingertip is only known along a ray.
+          const o = new THREE.Vector3(f.o.x, f.o.y, f.o.z);
+          const d = new THREE.Vector3(f.d.x, f.d.y, f.d.z).normalize();
+          ({ dist, point } = rayToSegment(o, d, z.a, z.b));
+        }
+        if (dist < z.r && dist / z.r < bestRatio) {
+          bestRatio = dist / z.r;
+          inside = point;
+          insideZone = z;
+        }
       }
-      // One camera: the fingertip is only known along a ray.
-      const o = new THREE.Vector3(f.o.x, f.o.y, f.o.z);
-      const d = new THREE.Vector3(f.d.x, f.d.y, f.d.z).normalize();
-      const { dist, point } = rayToSegment(o, d, z.a, z.b);
-      if (dist < z.r) inside = point;
     }
     // Require the finger to stay inside briefly, so one jittery frame isn't a touch.
     if (!inside) {
@@ -294,7 +315,7 @@ function updateFingers() {
     if (!insideSince.has(c)) insideSince.set(c, now);
     if (now - insideSince.get(c) >= 80 && now - (lastHit.get(c) || 0) > 600) {
       lastHit.set(c, now);
-      hit(c, inside);
+      hit(c, inside, insideZone?.id ?? null);
     }
   }
 }
@@ -350,14 +371,14 @@ function handleClick(msg) {
   particles.burst(p, 195, 26); // ripple where you clicked
   const o = new THREE.Vector3(msg.o.x, msg.o.y, msg.o.z);
   const d = new THREE.Vector3(msg.d.x, msg.d.y, msg.d.z).normalize();
+  let best = null;
   for (const c of creatures) {
-    const z = c.hitZone();
-    const { dist, point } = rayToSegment(o, d, z.a, z.b);
-    if (dist < z.r) {
-      react(c, point);
-      break;
+    for (const z of zonesOf(c)) {
+      const { dist, point } = rayToSegment(o, d, z.a, z.b);
+      if (dist < z.r && (!best || dist / z.r < best.ratio)) best = { c, z, point, ratio: dist / z.r };
     }
   }
+  if (best) react(best.c, best.point, best.z.id);
 }
 
 // ---- Calibration mode (driven by the laptop tracker) ---------------------

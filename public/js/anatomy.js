@@ -1,19 +1,41 @@
 import * as THREE from 'three';
-import { Heart } from './heart.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
-// Anatomy lesson: a glowing "x-ray" human with organs inside. Touch (or
-// pinch-click) an organ to zoom in and show only that organ with facts; touch
-// again to zoom back out. First organ: the heart (NIH 3D model, via heart.js).
+// Anatomy lesson: the human body (real anatomical data) as an x-ray hologram with
+// every organ in place. Touch (or pinch-click) an organ to zoom in and show only
+// that organ with its name and facts; touch again to zoom back out.
+//
+// Data: BodyParts3D, © The Database Center for Life Science, CC BY 4.0
+// (https://dbarchive.biosciencedbc.jp/en/bodyparts3d/), simplified by
+// scripts/build-anatomy.mjs into /anatomy/anatomy.glb.
+const MODEL_URL = '/anatomy/anatomy.glb';
 
 const additive = { transparent: true, depthWrite: false, blending: THREE.AdditiveBlending };
 const ease = (t) => t * t * (3 - 2 * t);
 
-/** X-ray glass: faint faces, glowing silhouette edges. */
-function xray(color) {
+// Touchable organs: label + short facts (simple, well-established figures).
+const ORGANS = {
+  brain: { label: 'BRAIN', facts: ['Controls everything you think and do', 'About 86 billion nerve cells', 'Uses about 20% of your energy'] },
+  heart: { label: 'HEART', facts: ['Pumps about 5 litres of blood a minute', 'Beats around 100,000 times a day', 'Four chambers: 2 atria, 2 ventricles'] },
+  lungs: { label: 'LUNGS', facts: ['Bring oxygen into your blood', 'You breathe about 20,000 times a day', 'The right lung has 3 lobes, the left 2'] },
+  trachea: { label: 'TRACHEA', facts: ['The windpipe: carries air to the lungs', 'Held open by rings of cartilage'] },
+  esophagus: { label: 'OESOPHAGUS', facts: ['Carries food from mouth to stomach', 'Muscles push food down in waves'] },
+  liver: { label: 'LIVER', facts: ['Your largest internal organ', 'Cleans the blood and makes bile', 'Can regrow damaged parts'] },
+  gallbladder: { label: 'GALLBLADDER', facts: ['Stores bile made by the liver', 'Bile helps digest fats'] },
+  stomach: { label: 'STOMACH', facts: ['Mixes food with acid and enzymes', 'Can stretch to hold about 1.5 litres'] },
+  pancreas: { label: 'PANCREAS', facts: ['Makes insulin to control blood sugar', 'Also makes digestive enzymes'] },
+  small_intestine: { label: 'SMALL INTESTINE', facts: ['About 6 metres long', 'Absorbs most nutrients from food'] },
+  large_intestine: { label: 'LARGE INTESTINE', facts: ['Absorbs water from digested food', 'About 1.5 metres long'] },
+  kidneys: { label: 'KIDNEYS', facts: ['Filter waste from the blood', 'Make urine', 'Each is about the size of a fist'] },
+  bladder: { label: 'BLADDER', facts: ['Stores urine', 'Holds about 400-600 ml'] },
+};
+
+/** Glowing hologram material in an organ's colour (rim brighter than faces). */
+function organMaterial(color, base = 0.12, rimAmt = 0.9) {
   return new THREE.ShaderMaterial({
     ...additive,
     side: THREE.DoubleSide,
-    uniforms: { uColor: { value: new THREE.Color(color) }, uOpacity: { value: 1 } },
+    uniforms: { uColor: { value: new THREE.Color(color) }, uOpacity: { value: 1 }, uPulse: { value: 0 } },
     vertexShader: /* glsl */ `
       varying vec3 vNormal;
       varying vec3 vView;
@@ -26,17 +48,19 @@ function xray(color) {
     fragmentShader: /* glsl */ `
       uniform vec3 uColor;
       uniform float uOpacity;
+      uniform float uPulse;
       varying vec3 vNormal;
       varying vec3 vView;
       void main() {
-        float rim = pow(1.0 - abs(dot(normalize(vNormal), normalize(vView))), 2.2);
-        gl_FragColor = vec4(uColor * (0.05 + rim * 0.75) * uOpacity, 1.0);
+        float rim = pow(1.0 - abs(dot(normalize(vNormal), normalize(vView))), 1.8);
+        vec3 c = uColor * (${base.toFixed(3)} + rim * ${rimAmt.toFixed(3)}) * (1.0 + uPulse) + vec3(1.0) * rim * 0.08;
+        gl_FragColor = vec4(c * uOpacity, 1.0);
       }`,
   });
 }
 
 /** Text billboard (sprite) drawn on a canvas; long text wraps onto two lines. */
-function textSprite(text, { size = 64, color = '#e8fbff', glow = '#00d0ff', w = 1024, h = 128, lines = 1 } = {}) {
+function textSprite(text, { size = 100, color = '#e8fbff', glow = '#00d0ff', w = 1024, h = 128, lines = 1 } = {}) {
   const c = document.createElement('canvas');
   c.width = w;
   c.height = h * lines;
@@ -47,7 +71,6 @@ function textSprite(text, { size = 64, color = '#e8fbff', glow = '#00d0ff', w = 
   s.setText = (str) => {
     const ctx = c.getContext('2d');
     ctx.clearRect(0, 0, c.width, c.height);
-    // Split into up to `lines` lines at the space nearest the middle.
     let rows = [str];
     if (lines > 1 && str.length > 18) {
       const mid = str.length / 2;
@@ -74,36 +97,11 @@ function textSprite(text, { size = 64, color = '#e8fbff', glow = '#00d0ff', w = 
   return s;
 }
 
-/** Stylised human figure (about 3 units tall, facing +z). */
-function buildBody(mat) {
-  const body = new THREE.Group();
-  const add = (geo, x, y, z = 0, rz = 0, sx = 1, sy = 1, sz = 1) => {
-    const m = new THREE.Mesh(geo, mat);
-    m.position.set(x, y, z);
-    m.rotation.z = rz;
-    m.scale.set(sx, sy, sz);
-    body.add(m);
-  };
-  // Head + neck.
-  add(new THREE.SphereGeometry(0.24, 24, 18), 0, 1.3, 0, 0, 0.9, 1.1, 0.95);
-  add(new THREE.CylinderGeometry(0.08, 0.09, 0.2, 16), 0, 1.02);
-  // Torso (lathe: hips -> waist -> chest -> shoulders), flattened front-to-back.
-  const torso = new THREE.LatheGeometry([
-    [0.02, -0.22], [0.34, -0.2], [0.33, 0.0], [0.28, 0.2], [0.36, 0.5], [0.4, 0.72], [0.36, 0.86], [0.12, 0.95],
-  ].map(([r, y]) => new THREE.Vector2(r, y)), 32);
-  add(torso, 0, 0, 0, 0, 1, 1, 0.58);
-  // Arms (upper + fore) and hands.
-  for (const sx of [-1, 1]) {
-    add(new THREE.CapsuleGeometry(0.075, 0.48, 6, 12), sx * 0.47, 0.52, 0, sx * 0.13);
-    add(new THREE.CapsuleGeometry(0.06, 0.46, 6, 12), sx * 0.55, -0.08, 0, sx * 0.05);
-    add(new THREE.SphereGeometry(0.075, 12, 10), sx * 0.57, -0.42, 0, 0, 0.8, 1.2, 0.6);
-    // Legs (thigh + shin) and feet.
-    add(new THREE.CapsuleGeometry(0.11, 0.58, 6, 12), sx * 0.17, -0.62, 0, sx * 0.02);
-    add(new THREE.CapsuleGeometry(0.08, 0.56, 6, 12), sx * 0.19, -1.3, 0);
-    add(new THREE.SphereGeometry(0.08, 12, 10), sx * 0.19, -1.68, 0.07, 0, 0.9, 0.5, 1.6);
-  }
-  return body;
-}
+// Body view frames the upper body (pelvis to top of head, in metres) — where the
+// organs are — so they're big enough to touch.
+const FRAME_BOTTOM = 0.74;
+const FRAME_TOP = 1.66;
+const FRAME_HEIGHT_UNITS = 3.0;
 
 export class Anatomy {
   constructor({ scale = 1, home = new THREE.Vector3(), seed = Math.random() * 100 } = {}) {
@@ -111,142 +109,156 @@ export class Anatomy {
     this.hue = 190;
     this.seed = seed;
     this.size = scale;
-    this.home = home.clone().add(new THREE.Vector3(0, -0.15, 0));
+    this.home = home.clone().add(new THREE.Vector3(0, -0.2, 0));
     this.object = new THREE.Group();
     this.object.position.copy(this.home);
-    this.object.scale.setScalar(scale * 0.92);
+    this.object.scale.setScalar(scale);
     this.time = seed;
 
-    // The figure (rotates in body view).
-    this.figure = new THREE.Group();
+    this.figure = new THREE.Group(); // turns slowly
     this.object.add(this.figure);
-    this.bodyMat = xray(0x4fd8ff);
-    this.body = buildBody(this.bodyMat);
+    this.body = new THREE.Group(); // anatomy in metres, scaled/positioned for zooming
     this.figure.add(this.body);
+    this.S0 = FRAME_HEIGHT_UNITS / (FRAME_TOP - FRAME_BOTTOM);
+    this.P0 = new THREE.Vector3(0, -((FRAME_TOP + FRAME_BOTTOM) / 2) * this.S0, 0);
+    this.body.scale.setScalar(this.S0);
+    this.body.position.copy(this.P0);
+    this.parts = {}; // id -> { mesh, mat, center (body coords, m), radius (m) }
 
-    // Heart, inside the chest on the person's left (+x when facing +z).
-    this.chest = new THREE.Vector3(0.08, 0.55, 0.06);
-    this.heart = new Heart({ scale: 1, home: this.chest });
-    this.heart.home.copy(this.chest); // Heart adds a small offset by default; place it exactly
-    this.figure.add(this.heart.object);
-    this.heart.autoSpin = 0;
+    new GLTFLoader().load(MODEL_URL, (gltf) => {
+      gltf.scene.traverse((o) => {
+        if (!o.isMesh) return;
+        const id = o.name;
+        if (!o.geometry.attributes.normal) o.geometry.computeVertexNormals();
+        o.geometry.computeBoundingSphere();
+        const color = o.material?.color ? o.material.color.clone() : new THREE.Color(1, 1, 1);
+        // Skin and skeleton are context: dim. Organs glow.
+        // Many overlapping glowing surfaces add up to white, so keep them subtle.
+        const mat = id === 'skin' ? organMaterial(color, 0.0, 0.3)
+          : id === 'skeleton' ? organMaterial(color, 0.0, 0.16)
+          : id === 'brain' ? organMaterial(color, 0.02, 0.3) // many overlapping folds
+          : organMaterial(color, 0.05, 0.55);
+        o.material = mat;
+        this.parts[id] = { mesh: o, mat, center: o.geometry.boundingSphere.center.clone(), radius: o.geometry.boundingSphere.radius };
+      });
+      this.body.add(gltf.scene);
+    }, undefined, (e) => console.error('Anatomy model failed to load:', e));
 
-    // Pulsing ring inviting a touch, around the heart in body view.
-    const ringTex = (() => {
-      const c = document.createElement('canvas');
-      c.width = c.height = 128;
-      const g = c.getContext('2d');
-      g.strokeStyle = '#ff6a88';
-      g.lineWidth = 7;
-      g.shadowColor = '#ff3355';
-      g.shadowBlur = 14;
-      g.beginPath();
-      g.arc(64, 64, 44, 0, Math.PI * 2);
-      g.stroke();
-      return new THREE.CanvasTexture(c);
-    })();
-    this.ring = new THREE.Sprite(new THREE.SpriteMaterial({ map: ringTex, ...additive }));
-    this.ring.position.copy(this.chest);
-    this.figure.add(this.ring);
-
-    // Labels: a hint in body view; title + rotating facts in organ view.
-    this.hint = textSprite('Touch the heart', { size: 100 });
-    this.hint.scale.set(2.3, 0.29, 1);
-    this.hint.position.set(0, 1.68, 0); // above the head (free space)
-    this.title = textSprite('HEART', { size: 96, color: '#ffe3ea', glow: '#ff3355' });
-    this.title.scale.set(2.2, 0.28, 1);
-    this.title.position.set(0, 1.55, 0);
+    // Labels near the OUTER edge of each view (top): the inner corners of the four
+    // pyramid views overlap and would cover them.
+    this.hint = textSprite('Touch an organ', { size: 100 });
+    this.hint.scale.set(2.0, 0.25, 1);
+    this.hint.position.set(0, 1.72, 0);
+    this.title = textSprite('', { size: 100, color: '#fff2f5', glow: '#ff5577' });
+    this.title.scale.set(2.4, 0.3, 1);
+    this.title.position.set(0, 1.58, 0);
     this.fact = textSprite('', { size: 100, lines: 2 });
-    // Text goes near the OUTER edge of each view (top of the hologram): the inner
-    // corners of the four pyramid views overlap, so anything there gets covered.
     this.fact.scale.set(2.6, 0.65, 1);
-    this.fact.position.set(0, 1.0, 0);
+    this.fact.position.set(0, 1.08, 0);
     this.object.add(this.hint, this.title, this.fact);
-    this.facts = [
-      'Pumps about 5 litres of blood every minute',
-      'Beats around 100,000 times a day',
-      'Four chambers: 2 atria and 2 ventricles',
-      'About the size of your fist',
-      'Blue vessels: veins · Red: arteries',
-    ];
     this.factIndex = -1;
 
     this.state = 'body'; // body -> zoomIn -> organ -> zoomOut -> body
     this.stateT = 0;
-    this.zoom = 0; // 0 = whole body, 1 = heart only
+    this.zoom = 0;
+    this.selected = null;
   }
 
-  /** Where the heart is right now, in world space. */
-  heartWorld() {
-    return this.heart.object.getWorldPosition(new THREE.Vector3());
+  /** World position of an organ's centre. */
+  organWorld(id) {
+    const p = this.parts[id];
+    return p.mesh.localToWorld(p.center.clone());
   }
 
   /**
-   * Touch zone: only the heart in body view (so touching elsewhere does nothing);
-   * the whole organ in organ view (touch anywhere on it to go back).
+   * Touch zones: one per organ in body view (small organs get a minimum size so
+   * they can still be hit); in organ view, the whole organ (touch it to go back).
    */
-  hitZone() {
-    const p = this.heartWorld();
-    const up = new THREE.Vector3(0, 1, 0);
+  hitZones() {
     if (this.state === 'body') {
-      const r = 0.3 * this.size;
-      return { a: p.clone().addScaledVector(up, 0.12), b: p.clone().addScaledVector(up, -0.12), r };
+      const zones = [];
+      for (const id of Object.keys(ORGANS)) {
+        if (!this.parts[id]) continue;
+        const c = this.organWorld(id);
+        const r = Math.max(0.16, this.parts[id].radius * this.S0 * this.size * 0.75);
+        zones.push({ id, a: c, b: c, r });
+      }
+      return zones;
     }
     if (this.state === 'organ') {
-      return { a: p.clone().addScaledVector(up, 2.0), b: p.clone().addScaledVector(up, -1.0), r: 1.2 * this.size };
+      const c = this.organWorld(this.selected);
+      return [{ id: this.selected, a: c.clone().add(new THREE.Vector3(0, 1.8, 0)), b: c.clone().add(new THREE.Vector3(0, -1.0, 0)), r: 1.2 * this.size }];
     }
-    return { a: p, b: p, r: 0 }; // mid-zoom: not touchable
+    return [];
+  }
+
+  /** Single zone (for the tracker's overlay): the whole framed body. */
+  hitZone() {
+    const p = this.object.position;
+    return { a: p.clone().add(new THREE.Vector3(0, 1.2, 0)), b: p.clone().add(new THREE.Vector3(0, -1.2, 0)), r: this.state === 'body' ? 0.6 : 0 };
   }
 
   hitCenter() {
-    return this.heartWorld();
+    return this.object.getWorldPosition(new THREE.Vector3());
   }
 
-  /** Touched: zoom into the heart, or back out to the body. */
-  startle() {
-    if (this.state === 'body') [this.state, this.stateT] = ['zoomIn', 0];
-    else if (this.state === 'organ') [this.state, this.stateT] = ['zoomOut', 0];
-    else return false;
-    return true;
+  /** Touched organ `id`: zoom into it; in organ view, zoom back out. */
+  startle(point, id) {
+    if (this.state === 'body' && id && this.parts[id]) {
+      this.selected = id;
+      [this.state, this.stateT] = ['zoomIn', 0];
+      this.title.setText(ORGANS[id].label);
+      this.factIndex = -1;
+      return true;
+    }
+    if (this.state === 'organ') {
+      [this.state, this.stateT] = ['zoomOut', 0];
+      return true;
+    }
+    return false;
   }
 
   update(dt) {
     this.time += dt;
     this.stateT += dt;
-    const DUR = 1.4;
+    const DUR = 1.5;
     if (this.state === 'zoomIn') {
       this.zoom = ease(Math.min(1, this.stateT / DUR));
       if (this.stateT >= DUR) [this.state, this.stateT, this.zoom] = ['organ', 0, 1];
     } else if (this.state === 'zoomOut') {
       this.zoom = 1 - ease(Math.min(1, this.stateT / DUR));
-      if (this.stateT >= DUR) [this.state, this.stateT, this.zoom] = ['body', 0, 0];
+      if (this.stateT >= DUR) [this.state, this.stateT, this.zoom, this.selected] = ['body', 0, 0, null];
     }
     const z = this.zoom;
-
-    // Body view: the figure turns slowly. Zooming: face front, then the body grows
-    // around the heart and fades away while the heart takes the centre.
     const spin = this.autoSpin ?? 1;
-    if (this.state === 'body') this.figure.rotation.y += dt * 0.35 * spin;
-    else this.figure.rotation.y *= Math.max(0, 1 - dt * 3); // turn to face front
-    const bodyScale = 1 + 2.2 * z;
-    this.body.scale.setScalar(bodyScale);
-    // Keep the chest point fixed while the body grows (zoom toward the heart).
-    this.body.position.copy(this.chest).multiplyScalar(1 - bodyScale);
-    this.bodyMat.uniforms.uOpacity.value = 1 - z;
+    this.figure.rotation.y += dt * (this.state === 'organ' ? 0.5 : 0.3) * spin;
     this.object.position.copy(this.home);
     this.object.position.y += 0.03 * Math.sin(this.time * 0.8);
 
-    // Heart: small in the chest -> large in the centre.
-    this.heart.autoSpin = this.state === 'organ' ? spin : 0;
-    this.heart.home.lerpVectors(this.chest, new THREE.Vector3(0, -0.45, 0), z);
-    this.heart.update(dt);
-    this.heart.object.scale.setScalar(0.16 + 0.6 * z);
-    this.heart.glow.material.opacity *= 0.4 + 0.6 * z;
+    // Zoom: scale the body up around the selected organ and bring the organ to
+    // the centre, while everything else fades away.
+    const sel = this.selected && this.parts[this.selected];
+    if (sel) {
+      const fitScale = 1.9 / (2 * sel.radius); // organ ~1.9 units across
+      const scale = this.S0 + (Math.max(this.S0, fitScale) - this.S0) * z;
+      const start = sel.center.clone().multiplyScalar(this.S0).add(this.P0);
+      const end = new THREE.Vector3(0, -0.35, 0);
+      const c = start.lerp(end, z);
+      this.body.scale.setScalar(scale);
+      this.body.position.copy(c).sub(sel.center.clone().multiplyScalar(scale));
+    } else {
+      this.body.scale.setScalar(this.S0);
+      this.body.position.copy(this.P0);
+    }
 
-    // Touch ring pulses in body view only.
-    const pulse = 0.5 + 0.5 * Math.sin(this.time * 3);
-    this.ring.material.opacity = (1 - z) * (0.5 + 0.5 * pulse);
-    this.ring.scale.setScalar(0.55 + 0.12 * pulse);
+    // Life: heartbeat and breathing glow; fade everything but the selected organ.
+    const beat = Math.max(0, Math.sin(this.time * 7.2)) ** 8;
+    const breath = 0.5 + 0.5 * Math.sin(this.time * 1.4);
+    for (const [id, p] of Object.entries(this.parts)) {
+      const keep = id === this.selected;
+      p.mat.uniforms.uOpacity.value = keep ? 1 + 0.7 * z : 1 - z; // selected organ brightens
+      p.mat.uniforms.uPulse.value = id === 'heart' ? beat * 0.8 : id === 'lungs' ? breath * 0.35 : 0;
+    }
 
     // Labels.
     const fade = (s, target) => (s.material.opacity += (target - s.material.opacity) * Math.min(1, dt * 6));
@@ -254,11 +266,12 @@ export class Anatomy {
     fade(this.title, this.state === 'organ' ? 1 : 0);
     fade(this.fact, this.state === 'organ' ? 1 : 0);
     if (this.state === 'organ') {
-      const i = Math.floor(this.stateT / 3.5) % this.facts.length;
+      const facts = ORGANS[this.selected].facts;
+      const i = Math.floor(this.stateT / 3.5) % facts.length;
       if (i !== this.factIndex) {
         this.factIndex = i;
-        this.fact.setText(this.facts[i]);
+        this.fact.setText(facts[i]);
       }
-    } else this.factIndex = -1;
+    }
   }
 }
