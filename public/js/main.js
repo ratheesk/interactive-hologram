@@ -98,14 +98,15 @@ const floor = new THREE.Mesh(
       varying vec2 vP;
       // Anti-aliased grid lines (width in screen pixels), so the floor doesn't
       // shimmer when seen almost edge-on.
-      float line(float v) { float d = abs(fract(v - 0.5) - 0.5) / max(fwidth(v), 1e-4); return 1.0 - min(d / 1.2, 1.0); }
+      float line(float v) { float d = abs(fract(v - 0.5) - 0.5) / max(fwidth(v), 1e-4); return 1.0 - min(d / 2.2, 1.0); } // ~2 px lines
       void main() {
         float r = length(vP);
         float a = atan(vP.y, vP.x) / 6.2831853 * 12.0;
         float g = max(line(r * 4.0), line(a) * smoothstep(0.15, 0.35, r));
         float fade = smoothstep(0.9, 0.3, r);
-        float pool = exp(-r * r * 6.0) * 0.12; // soft light under the object
-        gl_FragColor = vec4(vec3(0.25, 0.7, 1.0) * (g * fade * 0.3 + pool), 1.0);
+        float pool = exp(-r * r * 5.0) * 0.35; // soft light under the object
+        float rim = smoothstep(0.06, 0.0, abs(r - 0.82)) * 0.9; // bright outer ring
+        gl_FragColor = vec4(vec3(0.3, 0.75, 1.0) * (g * fade * 0.85 + pool + rim), 1.0);
       }`,
   })
 );
