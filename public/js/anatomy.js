@@ -195,19 +195,23 @@ export class Anatomy {
    * they can still be hit); in organ view, the whole organ (touch it to go back).
    */
   hitZones() {
+    // Zones are in world space, so they include any outside zoom (gesture zoom):
+    // k = how much bigger than normal the model is drawn right now.
+    this.object.updateWorldMatrix(true, false);
+    const k = this.object.getWorldScale(new THREE.Vector3()).x / this.size;
     if (this.state === 'body') {
       const zones = [];
       for (const id of Object.keys(ORGANS)) {
         if (!this.parts[id]) continue;
         const c = this.organWorld(id);
-        const r = Math.max(0.16, this.parts[id].radius * this.S0 * this.size * 0.75);
+        const r = k * Math.max(0.16, this.parts[id].radius * this.S0 * this.size * 0.75);
         zones.push({ id, a: c, b: c, r });
       }
       return zones;
     }
     if (this.state === 'organ') {
       const c = this.organWorld(this.selected);
-      return [{ id: this.selected, a: c.clone().add(new THREE.Vector3(0, 1.8, 0)), b: c.clone().add(new THREE.Vector3(0, -1.0, 0)), r: 1.2 * this.size }];
+      return [{ id: this.selected, a: c.clone().add(new THREE.Vector3(0, 1.8 * k, 0)), b: c.clone().add(new THREE.Vector3(0, -1.0 * k, 0)), r: 1.2 * this.size * k }];
     }
     return [];
   }
