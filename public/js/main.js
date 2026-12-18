@@ -9,6 +9,7 @@ import { JetEngine } from './engine.js';
 import { DSALogo } from './logo.js';
 import { Molecules } from './molecules.js';
 import { SolarSystem } from './solar.js';
+import { Illusions } from './illusions.js';
 import { Anatomy } from './anatomy.js';
 import { Particles } from './particles.js';
 import { connect } from './net.js';
@@ -53,6 +54,7 @@ const KINDS = {
   anatomy: { make: (o) => new Anatomy(o), hues: [190, 190, 190, 190] },
   molecules: { make: (o) => new Molecules(o), hues: [200, 200, 200, 200] },
   solar: { make: (o) => new SolarSystem(o), hues: [40, 40, 40, 40] },
+  illusions: { make: (o) => new Illusions(o), hues: [200, 200, 200, 200] },
   octopus: { make: (o) => new Octopus(o), hues: [290, 330, 260, 20] },
   jellyfish: { make: (o) => new Jellyfish(o), hues: [190, 300, 160, 45] },
 };
@@ -78,6 +80,36 @@ scene.add(panner);
 const panTarget = new THREE.Vector3();
 let autoSpin = 1;
 const zoomTarget = { s: 1, pos: new THREE.Vector3() }; // zoomer eases toward this
+
+// Faint glowing floor grid under the scene (rings + spokes, fading outwards). It
+// turns and zooms with the scene, giving the eye a depth reference so the image
+// reads as floating in space (a tip from Pepper's-ghost display guides).
+const floor = new THREE.Mesh(
+  new THREE.CircleGeometry(2.3, 96).rotateX(-Math.PI / 2),
+  new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+    vertexShader: /* glsl */ `
+      varying vec2 vP;
+      void main() { vP = position.xz; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: /* glsl */ `
+      varying vec2 vP;
+      // Anti-aliased grid lines (width in screen pixels), so the floor doesn't
+      // shimmer when seen almost edge-on.
+      float line(float v) { float d = abs(fract(v - 0.5) - 0.5) / max(fwidth(v), 1e-4); return 1.0 - min(d / 1.2, 1.0); }
+      void main() {
+        float r = length(vP);
+        float a = atan(vP.y, vP.x) / 6.2831853 * 12.0;
+        float g = max(line(r * 2.0), line(a) * smoothstep(0.3, 0.7, r));
+        float fade = smoothstep(2.3, 0.6, r);
+        gl_FragColor = vec4(vec3(0.25, 0.7, 1.0) * g * fade * 0.18, 1.0);
+      }`,
+  })
+);
+floor.position.y = -1.45;
+turntable.add(floor);
 const zoomFocus = new THREE.Vector3(); // the spot last zoomed into (world)
 
 /**
@@ -165,7 +197,7 @@ function touch(p) {
   if (!best) return;
   const nearest = best.c;
   const dist = (c) => Math.min(...zonesOf(c).map(zoneDist));
-  if (['octopus', 'tree', 'heart', 'engine', 'logo', 'anatomy', 'molecules', 'solar'].includes(nearest.kind)) {
+  if (['octopus', 'tree', 'heart', 'engine', 'logo', 'anatomy', 'molecules', 'solar', 'illusions'].includes(nearest.kind)) {
     if (best.d < 0.4) react(nearest, point, best.z.id);
     return;
   }
@@ -611,6 +643,7 @@ const clock = new THREE.Clock();
 function frame() {
   const dt = Math.min(clock.getDelta(), 0.05);
   for (const b of creatures) b.update(dt);
+  floor.visible = holo.settings.floor !== false;
   const ez = Math.min(1, dt * 6);
   zoomer.scale.setScalar(zoomer.scale.x + (zoomTarget.s - zoomer.scale.x) * ez);
   zoomer.position.lerp(zoomTarget.pos, ez);

@@ -32,7 +32,7 @@ which lies flat; the anatomy lesson's x-ray body floats inside it.*
 
 - **4-view hologram renderer** (three.js) for a pyramid placed tip-down on the
   phone, with adjustable view size, centre gap and mirroring.
-- **Scenes** ("creatures"): anatomy (default), atoms & molecules, solar system, DreamSpace Academy logo,
+- **Scenes** ("creatures"): anatomy (default), atoms & molecules, solar system, optical illusions, DreamSpace Academy logo,
   Christmas tree, human heart, jet engine, octopus, jellyfish; 1-4 copies.
 - **Touch mode**: one or more cameras find your fingertip in 3D and detect when it
   touches the hologram. Includes automatic screen calibration and a finger
@@ -62,6 +62,27 @@ the Sun to fly into it: it fills the view with its name and facts; touch again
 to go back. Pausing the rotation (relax the fist after a turn) also stops the
 planets, which makes them easier to touch. Sizes and distances are squeezed to
 fit and are not to scale; the hologram says so.
+
+## Optical illusions
+
+Choose **Optical illusions** in the phone's ⚙ menu. These use what only a
+four-sided display can do: each pyramid face is a different fixed viewpoint, so
+the class sees the illusion and the trick at the same time, and **each face
+shows its own caption**.
+
+- **Impossible (Penrose) triangle**: three straight bars whose loose ends line
+  up along the front camera's line of sight (computed for its perspective), so
+  the front sees a closed impossible triangle and the sides see the gap.
+- **Ambiguous solids** (after Kokichi Sugihara's ambiguous objects): one object
+  that is a circle from the front and a triangle from the side, then a square
+  from the front and a circle from the side. Shown first as flat outlines.
+
+Each illusion is held at its magic angle, then shaded and turned once to
+reveal the trick. Touch or pinch to skip ahead.
+
+**Floor grid**: a faint glowing grid under every scene (⚙ → Floor grid) gives
+the eye a depth reference, so the image reads as floating in space. A dim real
+object or faint pattern behind the pyramid helps in the same way.
 
 ## Requirements
 
@@ -196,6 +217,7 @@ public/
     anatomy.js            anatomy lesson
     molecules.js          atoms & molecules lesson
     solar.js              solar system lesson
+    illusions.js          optical illusions (per-face captions)
     text-sprite.js        text labels for scenes
     heart.js engine.js logo.js tree.js octopus.js jellyfish.js butterfly.js
   anatomy/                anatomy.glb + ATTRIBUTION.md
