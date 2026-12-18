@@ -537,7 +537,7 @@ const net = preview ? { send() {} } : connect({
     if (msg.type === 'click') handleClick(msg);
     if (msg.type === 'rotate') turnBy(msg.delta); // ✊ grab & turn (about the zoomed spot)
     if (msg.type === 'zoom' && !calibrating) {
-      zoomAt(msg.factor, new THREE.Vector3(msg.p.x, msg.p.y, msg.p.z)); // left 🖐/✌ + right pinch
+      zoomAt(msg.factor, new THREE.Vector3(msg.p.x, msg.p.y, msg.p.z)); // left ✊/✌ + right pinch
       particles.burst(new THREE.Vector3(msg.p.x, msg.p.y, msg.p.z), msg.factor > 1 ? 150 : 30, 20);
     }
     if (msg.type === 'spin') {

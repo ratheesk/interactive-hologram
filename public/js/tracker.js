@@ -1133,7 +1133,7 @@ function trackGestures(dt) {
     net.send({ type: 'click', p, o: { x: p.x + v.x * 20, y: p.y, z: p.z + v.z * 20 }, d: { x: -v.x, y: 0, z: -v.z } });
   }
   if (ev.rotate) net.send({ type: 'rotate', delta: ev.rotate });
-  if (ev.zoom) net.send({ type: 'zoom', factor: ev.zoom, p }); // left 🖐/✌ + right pinch: zoom at the pointer
+  if (ev.zoom) net.send({ type: 'zoom', factor: ev.zoom, p }); // left ✊/✌ + right pinch: zoom at the pointer
   if (ev.grab || ev.release) net.send({ type: 'spin', auto: false }); // grabbed / let go: no auto-rotation
   if (ev.resume) net.send({ type: 'spin', auto: true }); // ✌: rotate again
   if (ev.toggled) setStatus(gestures.on ? 'Gesture control ON — move your pointing finger; pinch to click; 3 fingers to stop.' : 'Gesture control OFF — hold ✌ to start.', gestures.on ? 'ok' : '');
@@ -1203,12 +1203,12 @@ function drawAll() {
       ctx.stroke();
     }
     const msg = gestures.on
-      ? (gestures.modifier ? (gestures.modifier === 'zoomIn' ? '🖐 left: ZOOM IN — point & pinch with right' : '✌ left: ZOOM OUT — point & pinch with right')
+      ? (gestures.modifier ? (gestures.modifier === 'zoomIn' ? '✊ left: ZOOM IN — point & pinch with right' : '✌ left: ZOOM OUT — point & pinch with right')
         : gestures.grabbing ? '✊ GRABBED — move left/right to turn'
         : gestures.pinched ? '● CLICK'
         : gestures.vTime > 0 ? (gestures.sign === 'v' ? 'Hold ✌ … rotating again' : 'Hold 3 fingers … stopping')
         : gestures.paused ? 'PAUSED  ·  ✌ = rotate again  ·  ✊ = turn  ·  pinch = click'
-        : 'CONTROL ON  ·  ✊ = turn  ·  pinch = click  ·  left 🖐/✌ + pinch = zoom in/out  ·  3 fingers = stop')
+        : 'CONTROL ON  ·  ✊ = turn  ·  pinch = click  ·  left ✊/✌ + pinch = zoom in/out  ·  3 fingers = stop')
       : (h ? (gestures.vTime > 0 ? 'Hold ✌ … starting' : 'Hold ✌ to start') : 'No hand in view');
     if (h) {
       const c = gestures.curls;

@@ -5,11 +5,12 @@
 //   ☝  index finger         -> moves a pointer across the hologram (air trackpad)
 //   🤏 thumb + index pinch   -> click at the pointer
 //   ✊ fist                  -> grab: move the fist left/right to turn the hologram
-//   🖐 open the hand         -> let go: the hologram stays paused at that angle
+//   ✊ -> any other pose     -> let go: the hologram stays paused at that angle
+//   (An open hand is the natural resting pose, so it never triggers anything.)
 //   ✌  V sign (while paused) -> resume the automatic rotation
 //   Only the RIGHT hand controls (signs, fist, pointer, pinch). The LEFT hand is
 //   just a modifier for the right hand's pinch:
-//   🖐 left open  + right pinch -> zoom IN at the pointed spot (on release)
+//   ✊ left fist  + right pinch -> zoom IN at the pointed spot (on release)
 //   ✌  left V     + right pinch -> zoom OUT from the pointed spot (on release)
 //
 // Fingers are classified from the hand SKELETON: the accumulated bend angles at
@@ -121,7 +122,7 @@ export class GestureController {
     this.pinchTime = 0; // how long the current pinch has been held
     // Left hand = modifier (its own steady pose classifier).
     this.leftPose = { fingerState: { index: 'ext', middle: 'ext', ring: 'ext', pinky: 'ext' }, curls: {}, candidate: null, candidateFrames: 0, label: 'none' };
-    this.modifier = null; // 'zoomIn' (left 🖐) | 'zoomOut' (left ✌) | null
+    this.modifier = null; // 'zoomIn' (left ✊) | 'zoomOut' (left ✌) | null
     this.leftHand = null;
   }
 
@@ -188,7 +189,7 @@ export class GestureController {
     this.leftHand = left;
     if (left) {
       const lp = GestureController.prototype.classify.call(this.leftPose, left.wl);
-      this.modifier = lp === 'open' ? 'zoomIn' : lp === 'v' || lp === 'two' ? 'zoomOut' : null; // loose V counts too
+      this.modifier = lp === 'fist' ? 'zoomIn' : lp === 'v' || lp === 'two' ? 'zoomOut' : null; // loose V counts too
     } else {
       this.modifier = null;
       this.leftPose.label = 'none';
@@ -300,7 +301,7 @@ export class GestureController {
     }
 
     // 🤏 pinch, acted on at RELEASE (the pointer holds still meanwhile):
-    //   left hand 🖐 / ✌ held -> zoom in / out at the pointer; otherwise a click
+    //   left hand ✊ / ✌ held -> zoom in / out at the pointer; otherwise a click
     //   (quick pinches only). Not during a sign or fist.
     const r = pinchRatio(wl);
     if (!this.pinched && r < 0.3 && !this.sign && label !== 'fist') {
