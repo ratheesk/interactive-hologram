@@ -165,6 +165,27 @@ function groundMaterial() {
   });
 }
 
+/**
+ * Glowing dinosaur skin: lit colour, a strong inner glow, and a bright neon
+ * outline (rim light) in its own colour, so it reads as a hologram creature.
+ */
+function glowMaterial(color) {
+  const mat = new THREE.MeshLambertMaterial({ color, emissive: color.clone().multiplyScalar(0.35), transparent: true });
+  // Neon outline in the skin's own hue, at full saturation and brightness.
+  const hsl = color.getHSL({});
+  const rimColor = new THREE.Color().setHSL(hsl.h, Math.max(0.75, hsl.s), 0.55).multiplyScalar(1.5);
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uRim = { value: rimColor };
+    shader.fragmentShader = shader.fragmentShader
+      .replace('void main() {', `uniform vec3 uRim;
+void main() {`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        float rimF = pow(1.0 - abs(dot(normalize(normal), normalize(vViewPosition))), 2.2);
+        totalEmissiveRadiance += uRim * rimF * 1.3;`);
+  };
+  return mat;
+}
+
 function lambert(color, emissive = 0.25) {
   const c = new THREE.Color(color);
   return new THREE.MeshLambertMaterial({ color: c, emissive: c.clone().multiplyScalar(emissive), transparent: true });
@@ -270,10 +291,7 @@ export class Dinosaurs {
         if (!o.isMesh) return;
         o.frustumCulled = false; // skinned: the bind-pose bounds don't follow the animation
         // Brighter, glowing materials so they read in the pyramid.
-        o.material = [].concat(o.material).map((m) => {
-          const c = m.color.clone().convertLinearToSRGB().multiplyScalar(2.2);
-          return new THREE.MeshLambertMaterial({ color: c, emissive: c.clone().multiplyScalar(0.35), transparent: true });
-        });
+        o.material = [].concat(o.material).map((m) => glowMaterial(m.color.clone().convertLinearToSRGB().multiplyScalar(1.8)));
         if (o.material.length === 1) o.material = o.material[0];
       });
       // Fit nose-to-tail and height; feet on the ground; centred.

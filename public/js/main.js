@@ -12,6 +12,7 @@ import { SolarSystem } from './solar.js';
 import { Illusions } from './illusions.js';
 import { Ghost } from './ghost.js';
 import { Dinosaurs } from './dinosaurs.js';
+import { Butterflies } from './butterflies.js';
 import { Anatomy } from './anatomy.js';
 import { Particles } from './particles.js';
 import { connect } from './net.js';
@@ -59,6 +60,7 @@ const KINDS = {
   illusions: { make: (o) => new Illusions(o), hues: [200, 200, 200, 200] },
   ghost: { make: (o) => new Ghost(o), hues: [200, 200, 200, 200] },
   dinosaurs: { make: (o) => new Dinosaurs(o), hues: [110, 110, 110, 110] },
+  butterflies: { make: (o) => new Butterflies(o), hues: [300, 300, 300, 300] },
   octopus: { make: (o) => new Octopus(o), hues: [290, 330, 260, 20] },
   jellyfish: { make: (o) => new Jellyfish(o), hues: [190, 300, 160, 45] },
 };
