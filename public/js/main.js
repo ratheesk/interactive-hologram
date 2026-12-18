@@ -67,7 +67,11 @@ const turntable = new THREE.Group();
 // Zoom group (outermost): scales the scene about a chosen world point.
 const zoomer = new THREE.Group();
 zoomer.add(turntable);
-scene.add(zoomer);
+// Pan group (outermost): ✊✊ slides everything sideways; zoom/turn work inside it.
+const panner = new THREE.Group();
+panner.add(zoomer);
+scene.add(panner);
+const panTarget = new THREE.Vector3();
 let autoSpin = 1;
 const zoomTarget = { s: 1, pos: new THREE.Vector3() }; // zoomer eases toward this
 const zoomFocus = new THREE.Vector3(); // the spot last zoomed into (world)
@@ -536,8 +540,14 @@ const net = preview ? { send() {} } : connect({
     if (msg.type === 'pointer') handlePointer(msg);
     if (msg.type === 'click') handleClick(msg);
     if (msg.type === 'rotate') turnBy(msg.delta); // ✊ grab & turn (about the zoomed spot)
+    if (msg.type === 'pan' && !calibrating) {
+      // ✊✊ slide sideways (kept within the view).
+      panTarget.x = Math.max(-1.6, Math.min(1.6, panTarget.x + msg.d.x));
+      panTarget.z = Math.max(-1.6, Math.min(1.6, panTarget.z + msg.d.z));
+    }
     if (msg.type === 'zoom' && !calibrating) {
-      zoomAt(msg.factor, new THREE.Vector3(msg.p.x, msg.p.y, msg.p.z)); // left ✊/✌ + right pinch
+      // Zoom about the pointed spot, in the pan group's coordinates.
+      zoomAt(msg.factor, new THREE.Vector3(msg.p.x, msg.p.y, msg.p.z).sub(panner.position)); // left ✊/✌ + right pinch
       particles.burst(new THREE.Vector3(msg.p.x, msg.p.y, msg.p.z), msg.factor > 1 ? 150 : 30, 20);
     }
     if (msg.type === 'spin') {
@@ -583,6 +593,7 @@ function frame() {
   const ez = Math.min(1, dt * 6);
   zoomer.scale.setScalar(zoomer.scale.x + (zoomTarget.s - zoomer.scale.x) * ez);
   zoomer.position.lerp(zoomTarget.pos, ez);
+  panner.position.lerp(panTarget, Math.min(1, dt * 12));
   updateFingers();
   updatePointer(dt);
   if (target.visible) targetMark.scale.setScalar(0.8 + 0.35 * Math.sin(clock.elapsedTime * 6));

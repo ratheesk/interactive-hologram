@@ -11,6 +11,7 @@
 //   Only the RIGHT hand controls (signs, fist, pointer, pinch). The LEFT hand is
 //   just a modifier for the right hand's pinch:
 //   ✊ left fist  + right pinch -> zoom IN at the pointed spot (on release)
+//   ✊ left fist  + right ✊ moved left/right -> slide the model sideways
 //   ✌  left V     + right pinch -> zoom OUT from the pointed spot (on release)
 //
 // Fingers are classified from the hand SKELETON: the accumulated bend angles at
@@ -289,7 +290,13 @@ export class GestureController {
       // The camera faces the user: moving right = image left. Positive yaw turns the
       // side facing the viewer toward their right, so the hologram follows the hand.
       // A ~30%-of-image sweep turns it half a revolution.
-      if (Math.abs(dx) > 0.3) ev.rotate = (dx / W) * (Math.PI / 0.3);
+      // ✊✊ with the LEFT hand also in a fist, the same motion slides the model
+      // sideways instead (same gain as the pointer: ~30% of the image = 3 units).
+      this.panning = this.leftPose.label === 'fist' && !!this.leftHand;
+      if (Math.abs(dx) > 0.3) {
+        if (this.panning) ev.pan = dx * (3 / (0.3 * W));
+        else ev.rotate = (dx / W) * (Math.PI / 0.3);
+      }
       this.pinched = false;
       return ev; // pointer and clicks are frozen while grabbing
     }
