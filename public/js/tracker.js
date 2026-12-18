@@ -535,8 +535,15 @@ async function calibrate() {
     const plan = cams.map((c, k) => {
       const ps = probes[k].filter((p) => p.blob).sort((a, b) => b.energy - a.energy);
       if (!ps.length) return null;
-      const strong = ps.filter((p) => p.energy > ps[0].energy * 0.3);
-      const top = strong.length >= 3;
+      // Overhead test: at least 3 views light up clearly AND in different places
+      // (a side camera only sees its own face's reflection; other views either
+      // don't show up or show up in the same spot). The pyramid can dim some views
+      // from above, so the brightness bar is lower than before.
+      const strong = ps.filter((p) => p.energy > ps[0].energy * 0.15);
+      const size = Math.max(ps[0].blob.box.x1 - ps[0].blob.box.x0, ps[0].blob.box.y1 - ps[0].blob.box.y0, 10);
+      const apart = strong.filter((p, i) => strong.every((q, j) => j === i
+        || Math.hypot(p.blob.x - q.blob.x, p.blob.y - q.blob.y) > size * 0.6));
+      const top = apart.length >= 3;
       const boxes = (top ? strong : [ps[0]]).map((p) => p.blob.box);
       const b = {
         x0: Math.min(...boxes.map((q) => q.x0)), y0: Math.min(...boxes.map((q) => q.y0)),
