@@ -277,11 +277,46 @@ class Cam {
     return { p, o, d: { x: -n.x, y: 0, z: -n.z }, depth, near };
   }
 
+  /**
+   * The image hand detection runs on. A camera that sees the bright phone screen
+   * often turns its exposure down until hands are nearly black, so dark frames
+   * are brightened (up to 3x) for MediaPipe only; calibration uses the raw video.
+   */
+  detectionImage() {
+    if (!this.det) {
+      this.det = document.createElement('canvas');
+      this.detCtx = this.det.getContext('2d');
+      this.meter = document.createElement('canvas');
+      this.meter.width = 32;
+      this.meter.height = 18;
+      this.meterCtx = this.meter.getContext('2d', { willReadFrequently: true });
+      this.boost = 1;
+      this.frameNo = 0;
+    }
+    // Re-measure average brightness about once a second (tiny downscaled copy).
+    if (this.frameNo++ % 15 === 0) {
+      this.meterCtx.drawImage(this.video, 0, 0, 32, 18);
+      const d = this.meterCtx.getImageData(0, 0, 32, 18).data;
+      let sum = 0;
+      for (let i = 0; i < d.length; i += 4) sum += 0.3 * d[i] + 0.59 * d[i + 1] + 0.11 * d[i + 2];
+      const mean = sum / (d.length / 4);
+      this.boost = Math.min(3, Math.max(1, 105 / Math.max(mean, 1)));
+    }
+    if (this.boost < 1.15) return this.video;
+    if (this.det.width !== this.W) {
+      this.det.width = this.W;
+      this.det.height = this.H;
+    }
+    this.detCtx.filter = `brightness(${this.boost.toFixed(2)}) contrast(1.15)`;
+    this.detCtx.drawImage(this.video, 0, 0);
+    return this.det;
+  }
+
   /** Run hand detection on the newest frame. */
   detect() {
     if (!this.hands || this.video.currentTime === this.lastTime) return;
     this.lastTime = this.video.currentTime;
-    const res = this.hands.detectForVideo(this.video, performance.now());
+    const res = this.hands.detectForVideo(this.detectionImage(), performance.now());
     const { W, H } = this;
     const center = this.calib && display ? this.worldToImage({ x: 0, y: 0, z: 0 }) : null;
     this.lastHands = res.landmarks.map((lm, i) => {
@@ -397,9 +432,10 @@ class Cam {
       octx.stroke();
     }
 
-    this.tag.textContent = c
+    const boost = this.boost > 1.15 ? ` · brightened ×${this.boost.toFixed(1)} for hands` : '';
+    this.tag.textContent = (c
       ? `${this.label} · ${this.isTop ? 'overhead' : `${c.side} face`} · ${c.found} dots · ${c.rms.toFixed(1)} px`
-      : `${this.label} · not calibrated`;
+      : `${this.label} · not calibrated`) + boost;
   }
 }
 
