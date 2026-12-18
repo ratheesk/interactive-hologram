@@ -51,6 +51,43 @@ function mantleProfile() {
 
 const ease = (t) => t * t * (3 - 2 * t); // smoothstep
 
+/** Octopus eye: glowing amber iris with a dark horizontal slit pupil and a highlight. */
+let eyeTexture;
+function getEyeTexture() {
+  if (eyeTexture) return eyeTexture;
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const ctx = c.getContext('2d');
+  // Soft outer glow.
+  const glow = ctx.createRadialGradient(64, 64, 30, 64, 64, 64);
+  glow.addColorStop(0, 'rgba(255, 220, 140, 0.55)');
+  glow.addColorStop(1, 'rgba(255, 200, 120, 0)');
+  ctx.fillStyle = glow;
+  ctx.fillRect(0, 0, 128, 128);
+  // Iris.
+  const iris = ctx.createRadialGradient(64, 64, 6, 64, 64, 36);
+  iris.addColorStop(0, '#fff6c8');
+  iris.addColorStop(0.55, '#ffc24a');
+  iris.addColorStop(1, '#d46a1a');
+  ctx.fillStyle = iris;
+  ctx.beginPath();
+  ctx.arc(64, 64, 36, 0, Math.PI * 2);
+  ctx.fill();
+  // Horizontal slit pupil (rounded bar).
+  ctx.fillStyle = '#05010a';
+  ctx.beginPath();
+  ctx.ellipse(64, 66, 27, 8, 0, 0, Math.PI * 2);
+  ctx.fill();
+  // Highlight.
+  ctx.fillStyle = 'rgba(255,255,255,0.95)';
+  ctx.beginPath();
+  ctx.arc(52, 50, 6, 0, Math.PI * 2);
+  ctx.fill();
+  eyeTexture = new THREE.CanvasTexture(c);
+  eyeTexture.colorSpace = THREE.SRGBColorSpace;
+  return eyeTexture;
+}
+
 /**
  * An octopus that hovers in the pyramid. Touched: it squirts purple ink, pulls
  * in its arms and sinks down inside the pyramid, stays hidden a few seconds,
@@ -79,12 +116,16 @@ export class Octopus {
     this.glow = new THREE.Sprite(new THREE.SpriteMaterial({ ...additive, map: getGlowTexture(), color: col, opacity: 0.35 }));
     this.glow.scale.setScalar(1.9);
     this.glow.position.y = 0.55;
+    // Eyes on either side of the lower mantle, slightly forward. Normal (not
+    // additive) blending so the dark slit pupils actually show.
     this.eyes = [-1, 1].map((sx) => {
-      const e = new THREE.Sprite(new THREE.SpriteMaterial({ ...additive, map: getGlowTexture(), color: 0xfff2a8 }));
-      e.scale.setScalar(0.2);
-      e.position.set(sx * 0.3, 0.3, 0.3);
+      const e = new THREE.Sprite(new THREE.SpriteMaterial({ map: getEyeTexture(), transparent: true, depthWrite: false }));
+      e.scale.setScalar(0.42);
+      e.position.set(sx * 0.33, 0.38, 0.32);
+      e.renderOrder = 2; // draw over the glowing mantle
       return e;
     });
+    this.nextBlink = 2 + Math.random() * 3;
     this.body.add(this.mantle, this.glow, ...this.eyes);
     this.object.add(this.body);
 
@@ -174,7 +215,15 @@ export class Octopus {
     this.mantle.material.uniforms.uStrength.value = 1 - 0.8 * h;
     this.mantle.material.uniforms.uFlash.value = this.flash;
     this.glow.material.opacity = (0.35 + 0.4 * this.flash) * (1 - 0.8 * h);
-    for (const e of this.eyes) e.material.opacity = 1 - h;
+    // Eyes: occasional blink (squash vertically), wide open when startled, fade when hiding.
+    this.nextBlink -= dt;
+    if (this.nextBlink < -0.16) this.nextBlink = 2 + Math.random() * 4;
+    const blink = this.nextBlink < 0 ? Math.abs(Math.sin((this.nextBlink / 0.16) * Math.PI)) * 0.9 : 0;
+    const wide = 1 + 0.35 * this.flash;
+    for (const e of this.eyes) {
+      e.scale.set(0.42 * wide, 0.42 * wide * (1 - blink), 1);
+      e.material.opacity = 1 - h;
+    }
 
     const bob = 0.06 * Math.sin(this.time * 1.3) * (1 - h);
     const sink = -1.1 * h; // down inside the pyramid
