@@ -135,9 +135,11 @@ export class Jellyfish {
   hitZone() {
     const s = this.object.scale.y;
     const p = this.object.position;
-    // Bell top is ~0.85 above the rim; a + r lands just above it.
+    // A fingertip can't get down inside the plastic pyramid to the jellyfish; it
+    // stops around the pyramid's opening, just above. So the zone reaches up
+    // through the opening: touching the air right above the jellyfish counts.
     return {
-      a: p.clone().add(new THREE.Vector3(0, 0.5 * s, 0)),
+      a: p.clone().add(new THREE.Vector3(0, 2.0 * s, 0)),
       b: p.clone().add(new THREE.Vector3(0, -0.9 * s, 0)),
       r: 0.85 * s,
     };

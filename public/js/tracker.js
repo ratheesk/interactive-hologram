@@ -273,7 +273,11 @@ class Cam {
     const depth = sideViewer ? 0 : (D0 - D) / u;
     const p = { x: onPlane.x + n.x * depth, y: onPlane.y, z: onPlane.z + n.z * depth };
     const o = { x: p.x + n.x * 20, y: p.y, z: p.z + n.z * 20 };
-    const near = sideViewer || Math.abs(depth) < Number($('gate').value);
+    // Depth along this camera's line of sight is only a rough hand-size guess,
+    // and it's a direction the viewer can't see in the hologram anyway (for a
+    // viewer opposite/beside the camera it's their depth; for a side viewer it's
+    // their left/right, which we can't measure). So it never blocks a touch.
+    const near = true;
     return { p, o, d: { x: -n.x, y: 0, z: -n.z }, depth, near };
   }
 
