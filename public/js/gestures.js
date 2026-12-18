@@ -1,6 +1,7 @@
 // Hand-gesture control for the hologram (mid-air, outside the pyramid).
 //
-//   ✌  V sign held ~0.5 s   -> start / stop control (toggle)
+//   ✌  V sign held ~0.5 s   -> start control
+//   🤟 3 fingers held ~0.5 s -> stop control (index + middle + ring up)
 //   ☝  index finger         -> moves a pointer across the hologram (air trackpad)
 //   🤏 thumb + index pinch   -> click at the pointer
 //
@@ -34,6 +35,11 @@ export function isVSign(wl) {
   if (!folded(wl, RING) || !folded(wl, PINKY)) return false;
   // Index and middle tips spread apart (a V, not two fingers held together).
   return d3(wl[INDEX[3]], wl[MIDDLE[3]]) > palm(wl) * 0.35;
+}
+
+/** Three fingers up (index, middle, ring), little finger folded: the stop sign. */
+export function isThreeFingers(wl) {
+  return extended(wl, INDEX) && extended(wl, MIDDLE) && extended(wl, RING) && folded(wl, PINKY);
 }
 
 /** Pinch amount: thumb-tip to index-tip distance relative to hand size. */
@@ -86,12 +92,16 @@ export class GestureController {
     const { lm, wl } = pick.h;
     this.hand = { x: lm[WRIST].x, y: lm[WRIST].y, size: pick.size, lm };
 
-    // ✌ toggle: hold the V sign ~0.5 s; then it must be released before it can toggle again.
+    // ✌ V sign starts control, 🤟 three fingers stop it. Each must be held ~0.5 s,
+    // then released before it can act again.
     const now = performance.now();
-    if (isVSign(wl)) {
-      this.vTime += dt;
+    const sign = isVSign(wl) ? 'v' : isThreeFingers(wl) ? 'three' : null;
+    const wanted = this.on ? 'three' : 'v'; // only the sign that changes the state counts
+    this.sign = sign;
+    if (sign) {
+      this.vTime = sign === wanted ? this.vTime + dt : 0;
       this.releaseTime = 0;
-      if (!this.vLatched && this.vTime > 0.5 && now - this.lastToggle > 1200) {
+      if (!this.vLatched && this.vTime > 0.5 && now - this.lastToggle > 1000) {
         this.on = !this.on;
         this.vLatched = true;
         this.lastToggle = now;
@@ -125,7 +135,7 @@ export class GestureController {
     // 🤏 click on pinch (with hysteresis so one pinch = one click). Not while
     // making the V sign (that's the on/off gesture).
     const r = pinchRatio(wl);
-    if (!this.pinched && r < 0.3 && this.vTime === 0) {
+    if (!this.pinched && r < 0.3 && !this.sign) {
       this.pinched = true;
       ev.clicked = true;
     } else if (this.pinched && r > 0.45) {

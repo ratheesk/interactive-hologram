@@ -1086,7 +1086,7 @@ function trackGestures(dt) {
     // Click along the viewer's line of sight through the pointer.
     net.send({ type: 'click', p, o: { x: p.x + v.x * 20, y: p.y, z: p.z + v.z * 20 }, d: { x: -v.x, y: 0, z: -v.z } });
   }
-  if (ev.toggled) setStatus(gestures.on ? 'Gesture control ON — move your pointing finger; pinch to click; ✌ to stop.' : 'Gesture control OFF — show ✌ (hold) to start.', gestures.on ? 'ok' : '');
+  if (ev.toggled) setStatus(gestures.on ? 'Gesture control ON — move your pointing finger; pinch to click; 3 fingers to stop.' : 'Gesture control OFF — hold ✌ to start.', gestures.on ? 'ok' : '');
 }
 
 function track() {
@@ -1153,8 +1153,8 @@ function drawAll() {
       ctx.stroke();
     }
     const msg = gestures.on
-      ? (gestures.pinched ? '● CLICK' : 'CONTROL ON  ·  pinch = click  ·  ✌ = stop')
-      : (h ? (gestures.vTime > 0 ? 'Hold ✌ …' : 'Show ✌ to start') : 'No hand in view');
+      ? (gestures.pinched ? '● CLICK' : (gestures.vTime > 0 ? 'Hold 3 fingers … stopping' : 'CONTROL ON  ·  pinch = click  ·  3 fingers = stop'))
+      : (h ? (gestures.vTime > 0 ? 'Hold ✌ … starting' : 'Hold ✌ to start') : 'No hand in view');
     ctx.font = 'bold 34px system-ui';
     ctx.fillStyle = 'rgba(0,0,0,0.55)';
     ctx.fillRect(16, 16, ctx.measureText(msg).width + 28, 52);
@@ -1319,7 +1319,7 @@ $('mode').value = localStorage.getItem('holo-mode') || 'touch';
 $('mode').addEventListener('change', () => {
   localStorage.setItem('holo-mode', $('mode').value);
   if (mode() === 'touch') net.send({ type: 'pointer', on: false });
-  setStatus(mode() === 'gesture' ? 'Gesture mode — show ✌ (hold) to start controlling.' : 'Touch mode — touch the hologram inside the pyramid.');
+  setStatus(mode() === 'gesture' ? 'Gesture mode — hold ✌ to start; hold 3 fingers to stop; pinch to click.' : 'Touch mode — touch the hologram inside the pyramid.');
 });
 $('viewer').value = localStorage.getItem('holo-viewer') || 'opposite';
 $('viewer').addEventListener('change', () => localStorage.setItem('holo-viewer', $('viewer').value));
