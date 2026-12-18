@@ -294,7 +294,7 @@ export class GestureController {
       // sideways instead (same gain as the pointer: ~30% of the image = 3 units).
       this.panning = this.leftPose.label === 'fist' && !!this.leftHand;
       if (Math.abs(dx) > 0.3) {
-        if (this.panning) ev.pan = dx * (3 / (0.3 * W));
+        if (this.panning) ev.pan = -dx * (3 / (0.3 * W)); // same direction as the pointer
         else ev.rotate = (dx / W) * (Math.PI / 0.3);
       }
       this.pinched = false;
@@ -310,7 +310,7 @@ export class GestureController {
     const gain = 3 / (0.3 * W);
     if (!this.pinched) {
       this.pointer = {
-        x: Math.max(-1.6, Math.min(1.6, (this.origin.x - tx) * gain)),
+        x: Math.max(-1.6, Math.min(1.6, (tx - this.origin.x) * gain)),
         y: Math.max(-1.4, Math.min(1.6, (this.origin.y - ty) * gain)),
       };
     }
