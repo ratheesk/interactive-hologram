@@ -10,10 +10,10 @@ The default scene is an **anatomy lesson**: an x-ray human body built from real
 anatomical data. Touch an organ (or point and pinch at it) to zoom in and read
 about it.
 
-![The DreamSpace Academy logo floating in the pyramid on a phone, seen by the laptop camera](docs/hologram.jpg)
+![The anatomy hologram: a glowing human body standing inside the pyramid on a phone, seen by the laptop camera](docs/hologram.jpg)
 
 *The hologram seen from the tracker's camera: the pyramid stands on the phone,
-which lies flat; the DreamSpace Academy logo scene floats inside it.*
+which lies flat; the anatomy lesson's x-ray body floats inside it.*
 
 ```
   Laptop                                   Phone (same Wi-Fi)
