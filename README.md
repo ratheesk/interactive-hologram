@@ -32,7 +32,7 @@ which lies flat; the anatomy lesson's x-ray body floats inside it.*
 
 - **4-view hologram renderer** (three.js) for a pyramid placed tip-down on the
   phone, with adjustable view size, centre gap and mirroring.
-- **Scenes** ("creatures"): anatomy (default), DreamSpace Academy logo,
+- **Scenes** ("creatures"): anatomy (default), atoms & molecules, DreamSpace Academy logo,
   Christmas tree, human heart, jet engine, octopus, jellyfish; 1-4 copies.
 - **Touch mode**: one or more cameras find your fingertip in 3D and detect when it
   touches the hologram. Includes automatic screen calibration and a finger
@@ -41,6 +41,16 @@ which lies flat; the anatomy lesson's x-ray body floats inside it.*
   modifies the right hand's pinch (zoom) and fist (move).
 - **Anatomy lesson**: skin, skeleton and 13 touchable organs from BodyParts3D;
   each organ zooms in with its name and facts.
+
+## Atoms & molecules
+
+Choose **Atoms & molecules** in the phone's ⚙ menu. Water, carbon dioxide,
+methane, ammonia, oxygen, nitrogen and benzene are built in turn: the atoms fly
+in and the bonds grow (single, double and triple bonds shown as 1-3 sticks),
+in their real 3D shapes and the standard colours (H white, C grey, N blue,
+O red). Touch or pinch an atom to open it as an atom model: a nucleus of
+protons (red) and neutrons (grey) with electrons orbiting in shells, plus facts
+such as how many bonds it makes. Touch again to go back.
 
 ## Requirements
 
@@ -173,6 +183,8 @@ public/
     net.js                WebSocket client with reconnect
     particles.js          sparkles, ink, snow
     anatomy.js            anatomy lesson
+    molecules.js          atoms & molecules lesson
+    text-sprite.js        text labels for scenes
     heart.js engine.js logo.js tree.js octopus.js jellyfish.js butterfly.js
   anatomy/                anatomy.glb + ATTRIBUTION.md
   logo/dsa.svg            DreamSpace Academy logo
