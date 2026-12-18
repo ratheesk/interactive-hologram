@@ -360,10 +360,10 @@ class Cam {
       for (const k of TIPS) {
         tips[k] = { x: (lm[k].x + (lm[k].x - lm[k - 1].x) * ext) * W, y: (lm[k].y + (lm[k].y - lm[k - 1].y) * ext) * H };
       }
-      // Handedness. MediaPipe assumes a mirrored (selfie) image; our camera image
-      // is not mirrored, so its "Left"/"Right" labels are swapped here.
+      // Handedness: MediaPipe's label matches the person's real hand with this
+      // camera feed (checked live: swapping it labelled the right hand "left").
       const hd = (res.handedness || res.handednesses || [])[i]?.[0];
-      const rawRight = hd ? (hd.categoryName === 'Left' ? hd.score : 1 - hd.score) : 0.5; // P(person's right hand)
+      const rawRight = hd ? (hd.categoryName === 'Right' ? hd.score : 1 - hd.score) : 0.5; // P(person's right hand)
       return { ...s, lm, wl, dist, tips, rawRight };
     });
     this.smooth.length = this.lastHands.length;

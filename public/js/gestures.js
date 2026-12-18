@@ -128,8 +128,7 @@ export class GestureController {
   /**
    * Split the hands into the controlling hand and (if two are up) the left
    * modifier hand. Uses handedness when the two disagree; otherwise image
-   * position (camera faces the user, unmirrored: the user's right hand is on
-   * the image's left).
+   * position (with this camera feed the user's right hand is on the image's right).
    */
   splitHands(hands, W, H) {
     const two = [...hands].sort((a, b) => imageSize(b.lm, W, H) - imageSize(a.lm, W, H)).slice(0, 2);
@@ -142,7 +141,7 @@ export class GestureController {
     let [r, l] = two;
     if (r.side && l.side && r.side !== l.side) {
       if (r.side === 'left') [r, l] = [l, r];
-    } else if (r.lm[WRIST].x > l.lm[WRIST].x) [r, l] = [l, r];
+    } else if (r.lm[WRIST].x < l.lm[WRIST].x) [r, l] = [l, r]; // fallback: right hand on the image's right
     return { right: r, left: l };
   }
 
