@@ -23,6 +23,7 @@
     label { display: flex; align-items: center; gap: 8px; }
     ol { margin: 0; padding-left: 18px; color: #789; font-size: 13px; line-height: 1.5; }
     #calibInfo { font-size: 12px; color: #678; }
+    .campicks { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; font-size: 13px; }
     #framing { padding: 10px 12px; border-radius: 8px; background: #2a2008; color: #fd8; line-height: 1.4; }
     #framing[hidden] { display: none; }
   </style>
@@ -33,6 +34,7 @@
     <h1>Hologram tracker</h1>
     <div class="meta"><span id="net">connecting…</span><span id="phone">no phone</span></div>
     <div id="status">Starting…</div>
+    <div><b style="color:#cef">Cameras</b> <small style="color:#678">(each view is labelled with its camera's name)</small><div id="camPicks" class="campicks"></div></div>
     <ol>
       <li>Open the hologram page on the phone, put the pyramid on it.</li>
       <li>Place each camera where it sees the hologram (about level with it). With two cameras, put them ~90° apart around the pyramid for true 3D touch.</li>

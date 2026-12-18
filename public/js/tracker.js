@@ -22,7 +22,8 @@ const grab = document.createElement('canvas');
 const gctx = grab.getContext('2d', { willReadFrequently: true });
 
 const OLD_STORE = 'holo-tracker-calib'; // single-camera calibration from earlier versions
-const MAX_CAMS = 2;
+const MAX_CAMS = 3;
+const PICK_STORE = 'holo-camera-picks'; // labels of the cameras to use
 const PALM = [0, 5, 9, 13, 17];
 const TIPS = [4, 8, 12, 16, 20];
 const BONES = [
@@ -985,7 +986,13 @@ function track() {
     return;
   }
   const seen = cams.filter((c) => c.calib).map((cam) => ({ cam, hand: cam.bestHand() })).filter((x) => x.hand);
-  if (seen.length >= 2) fused = fuseBest(seen[0], seen[1]);
+  // With 3 cameras, use whichever pair agrees best on the fingertip.
+  for (let i = 0; i < seen.length; i++) {
+    for (let j = i + 1; j < seen.length; j++) {
+      const f = fuseBest(seen[i], seen[j]);
+      if (f && (!fused || f.score < fused.score)) fused = f;
+    }
+  }
   if (fused && fuseCorr) {
     for (const ax of ['x', 'y', 'z']) fused.p[ax] = fuseCorr[ax].k * fused.p[ax] + fuseCorr[ax].b;
   }
@@ -1089,7 +1096,30 @@ async function main() {
   // Ask once so device labels are available, then open each camera.
   const probe = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
   probe.getTracks().forEach((t) => t.stop());
-  const devices = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'videoinput').slice(0, MAX_CAMS);
+  const all = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'videoinput');
+  // Which cameras to use: saved ticks, or by default the external cameras when
+  // there are at least two (they're usually placed around the pyramid), else all.
+  let picks = JSON.parse(localStorage.getItem(PICK_STORE) || 'null');
+  if (!picks) {
+    const external = all.filter((d) => !/integrated|built-?in|facetime/i.test(d.label));
+    picks = (external.length >= 2 ? external : all).map((d) => d.label);
+  }
+  $('camPicks').replaceChildren(...all.map((d) => {
+    const label = document.createElement('label');
+    const box = document.createElement('input');
+    box.type = 'checkbox';
+    box.checked = picks.includes(d.label);
+    box.addEventListener('change', () => {
+      const next = [...$('camPicks').querySelectorAll('input')].filter((b) => b.checked).map((b) => b.dataset.label);
+      localStorage.setItem(PICK_STORE, JSON.stringify(next));
+      location.reload(); // reopen with the new set of cameras
+    });
+    box.dataset.label = d.label;
+    label.append(box, ` ${d.label || 'Camera'}`);
+    return label;
+  }));
+  const devices = all.filter((d) => picks.includes(d.label)).slice(0, MAX_CAMS);
+  if (!devices.length) throw new Error('No cameras ticked — tick at least one under "Cameras".');
   cams = devices.map((d, i) => new Cam(i, d));
   for (const c of cams) {
     try {
