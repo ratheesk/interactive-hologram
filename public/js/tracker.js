@@ -102,6 +102,11 @@ class Cam {
     localStorage.setItem(this.storeKey, JSON.stringify(this.calib));
   }
 
+  clearCalib() {
+    this.calib = null;
+    localStorage.removeItem(this.storeKey);
+  }
+
   get W() {
     return this.video.videoWidth;
   }
@@ -651,6 +656,7 @@ async function calibrate() {
         }, 0) / p.img.length);
         if (err > MAX_FIT_PX) {
           report.push(`${p.cam.label}: FAILED (error ${err.toFixed(0)} px — dots not seen clearly), not saved`);
+          p.cam.clearCalib(); // the old calibration is from a different setup
           continue;
         }
         const cam = M.solveCamera(H, p.cam.W, p.cam.H, { kind: 'direct' });
@@ -672,7 +678,8 @@ async function calibrate() {
       }, 0) / p.img.length);
       if (err > MAX_FIT_PX) {
         report.push(`${p.cam.label}: FAILED (error ${err.toFixed(0)} px — reflection not seen clearly), not saved`);
-        continue;
+        p.cam.clearCalib(); // the old calibration is from a different setup
+          continue;
       }
       p.cam.calib = { mode: 'side', side: p.side, inv: inv.params, fwd: fwd.params, kc: 1, rms: err, found: p.img.length, colour: p.colour };
       p.cam.save();
