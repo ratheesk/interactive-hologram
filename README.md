@@ -1,0 +1,205 @@
+# Interactive Hologram
+
+An interactive **Pepper's-ghost hologram** for classrooms and workshops. A phone
+lying flat shows four views of a 3D scene under a clear plastic pyramid, which
+makes the scene appear to float inside it. A laptop camera watches your hands so
+you can **touch** the hologram with a fingertip, or control it from a distance
+with **hand gestures**.
+
+The default scene is an **anatomy lesson**: an x-ray human body built from real
+anatomical data. Touch an organ (or point and pinch at it) to zoom in and read
+about it.
+
+```
+  Laptop                                   Phone (same Wi-Fi)
+  ┌───────────────────────────┐            ┌──────────────────────┐
+  │ node server.js            │  WebSocket │ /  (hologram page)   │
+  │  ├─ serves the pages      │◄──────────►│  4 views in a "+"    │
+  │  └─ relays messages       │            │  under the pyramid   │
+  │ /tracker (in the browser) │            └──────────────────────┘
+  │  ├─ webcam(s)             │
+  │  ├─ MediaPipe hand model  │  touch / pointer / click / rotate /
+  │  └─ calibration, gestures │  zoom / pan messages ───► phone
+  └───────────────────────────┘
+```
+
+## Features
+
+- **4-view hologram renderer** (three.js) for a pyramid placed tip-down on the
+  phone, with adjustable view size, centre gap and mirroring.
+- **Scenes** ("creatures"): anatomy (default), DreamSpace Academy logo,
+  Christmas tree, human heart, jet engine, octopus, jellyfish; 1-4 copies.
+- **Touch mode**: one or more cameras find your fingertip in 3D and detect when it
+  touches the hologram. Includes automatic screen calibration and a finger
+  calibration step.
+- **Gesture mode**: control from a distance with the right hand; the left hand
+  modifies the right hand's pinch (zoom) and fist (move).
+- **Anatomy lesson**: skin, skeleton and 13 touchable organs from BodyParts3D;
+  each organ zooms in with its name and facts.
+
+## Requirements
+
+- **Node.js 18+**
+- A laptop with a webcam (external USB cameras are supported, up to 3)
+- A phone on the **same Wi-Fi** as the laptop
+- A Pepper's-ghost pyramid (clear plastic, placed tip-down on the phone screen)
+- Chrome or Edge on the laptop for the tracker page
+
+## Setup
+
+```bash
+npm install
+```
+
+`npm install` also runs `scripts/download-model.js`, which downloads two files
+into `public/models/` (not committed to git):
+
+| File | Source | Used for |
+|---|---|---|
+| `hand_landmarker.task` | Google MediaPipe | hand tracking |
+| `heart.glb` | NIH 3D Print Exchange (public domain) | the "Human heart" scene |
+
+## Running
+
+```bash
+npm start            # or: PORT=9000 npm start
+```
+
+The server prints the addresses and a QR code:
+
+| Page | Open on | Purpose |
+|---|---|---|
+| `http://<laptop-ip>:8080/` | **phone** | the hologram (scan the QR code) |
+| `http://localhost:8080/tracker` | **laptop** | camera tracking, calibration, gestures |
+| `http://localhost:8080/control` | laptop | simulate touches without a camera |
+
+The tracker page also has a **Phone QR code** button.
+
+On the phone, tap **⚙** to change the scene, the number of copies, the view
+size, the centre gap and mirroring.
+
+## Touch mode
+
+1. Open the hologram on the phone and put the pyramid on it.
+2. Place each camera so it sees the hologram at about its height. With two
+   cameras, put them about 90° apart around the pyramid for true 3D touch.
+   One camera is enough when the viewer stands **opposite** the laptop.
+3. Keep hands away and press **Calibrate hologram** (30-60 s). The phone flashes
+   dots; the tracker picks the dot colour that stands out best against the
+   background and fits each camera to the screen.
+4. Choose where the viewer stands, then press **Calibrate finger**. A glowing
+   pyramid appears inside the real one: touch each flashing point (left, right,
+   top). This corrects for where your fingertip actually is.
+5. Touch the hologram.
+
+Calibration is saved per camera in the browser (`localStorage`). Recalibrate
+after moving the phone or a camera.
+
+## Gesture mode
+
+Select **Gestures** under *Interaction* on the tracker page. The right hand does
+all the controlling. The left hand only changes what the right hand's pinch or
+fist does. An open hand is the resting pose and never triggers anything.
+
+| Hand(s) | Gesture | Action |
+|---|---|---|
+| Right | ✌ V sign, held ~0.5 s | Start control (and resume auto-rotation) |
+| Right | 3 fingers up (index, middle, ring), held | Stop control |
+| Right | ☝ point | Move the pointer over the hologram |
+| Right | 🤏 pinch and release | Click under the pointer (e.g. choose an organ) |
+| Right | ✊ fist, move left/right | Turn the model; relax the fist to let go (stays paused) |
+| Right | ✌ while paused | Resume auto-rotation |
+| Left ✊ held + right | 🤏 pinch and release | Zoom in ×1.5 on the pointed spot (up to 4×) |
+| Left ✌ held + right | 🤏 pinch and release | Zoom out (fully out re-centres) |
+| Left ✊ + right ✊ | move the right fist left/right | Slide the model sideways |
+
+When zoomed in, turning pivots around the zoomed spot so it stays in view.
+
+How gestures are recognised:
+
+- MediaPipe HandLandmarker gives 21 3D joints per hand and whether it is a
+  left or right hand (smoothed over frames, shown as RIGHT/LEFT on the tracker).
+- Each finger is classified as extended or folded from the bend angles at its
+  three joints, with hysteresis; a pose must hold for a few frames.
+- Hand motion is smoothed with a One Euro filter.
+- When several people are in view, the biggest (closest) hands are used.
+
+## Anatomy model
+
+`public/anatomy/anatomy.glb` (2.6 MB, ~145k triangles) is built from
+BodyParts3D by `scripts/build-anatomy.mjs`:
+
+- Each organ's parts are merged into one mesh, converted to metres with y up,
+  welded and simplified with meshoptimizer to a per-organ triangle budget.
+- BodyParts3D models the lungs only as airway and vessel trees, so each lung
+  also gets an approximate outer shell (convex hull of its branches).
+- The skin's external genital region is smoothed over (mannequin-like) for
+  school audiences.
+
+Organs: brain, heart, lungs, trachea, oesophagus, liver, gallbladder, stomach,
+pancreas, small intestine, large intestine, kidneys, bladder, plus skin and
+skeleton (torso and skull only in this data set).
+
+To rebuild it, download `partof_BP3D_4.0_obj_99.zip` and
+`partof_element_parts.txt` from the
+[BodyParts3D archive](https://dbarchive.biosciencedbc.jp/en/bodyparts3d/),
+unzip, then:
+
+```bash
+node scripts/build-anatomy.mjs <folder with partof_element_parts.txt> <folder with the .obj files>
+```
+
+## Project structure
+
+```
+server.js                 HTTP server, WebSocket relay, QR code, debug saving
+public/
+  index.html              phone: hologram page (⚙ settings)
+  tracker.html            laptop: cameras, calibration, gestures
+  control.html            laptop: simulate touches
+  js/
+    main.js               phone: scene, touch hit-testing, gesture pointer, zoom/pan
+    hologram.js           4-view Pepper's-ghost renderer
+    tracker.js            cameras, hand detection, calibration, fusion, gesture plumbing
+    gestures.js           gesture recognition (skeleton-based)
+    calib-math.js         homography, affine fits, camera pose, phone <-> world mapping
+    net.js                WebSocket client with reconnect
+    particles.js          sparkles, ink, snow
+    anatomy.js            anatomy lesson
+    heart.js engine.js logo.js tree.js octopus.js jellyfish.js butterfly.js
+  anatomy/                anatomy.glb + ATTRIBUTION.md
+  logo/dsa.svg            DreamSpace Academy logo
+  models/                 downloaded models (git-ignored)
+scripts/
+  download-model.js       downloads the hand model and heart model
+  build-anatomy.mjs       builds anatomy.glb from BodyParts3D
+```
+
+Every scene implements the same small interface: `object`, `hue`, `home`,
+`update(dt)`, `startle(point)`, `hitZone()` → `{a, b, r}` (a capsule),
+`hitCenter()`, `autoSpin`, and optionally `faceCamera(cam)` or `hitZones()`
+(several touch targets with ids, as in the anatomy scene).
+
+## Development
+
+- **Offline preview**: open `/?preview` to render the hologram without
+  connecting to the server (it won't act as a phone). `/?preview&calib` shows
+  the finger-calibration target.
+- **Debug snapshots**: on the tracker page, *Record debug snapshots* saves
+  camera frames and tracking/gesture state to `./debug/` (git-ignored).
+- **Gesture log**: in the tracker's browser console, `window.gestureLog` lists
+  recent gesture events and `window.gestureState` shows the live state.
+- The touch-only version is tagged `v1-touch`.
+
+## Licences
+
+- **Source code**: [MIT](LICENSE).
+- **Anatomy model**: derived from BodyParts3D, © The Database Center for Life
+  Science, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). See
+  [public/anatomy/ATTRIBUTION.md](public/anatomy/ATTRIBUTION.md).
+- **Heart model** (downloaded): NIH 3D Print Exchange, public domain.
+- **Hand model** (downloaded): Google MediaPipe, Apache 2.0.
+- **DreamSpace Academy logo** (`public/logo/dsa.svg`): a trademark of its owner,
+  not covered by the MIT licence.
+- **Libraries**: three.js (MIT), MediaPipe Tasks Vision (Apache 2.0), ws (MIT),
+  qrcode (MIT), glTF-Transform (MIT), meshoptimizer (MIT).

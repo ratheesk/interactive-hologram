@@ -1,16 +1,23 @@
 {
   "name": "interactive-hologram",
   "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
+  "description": "Interactive Pepper's-ghost hologram on a phone, controlled by touch or hand gestures through a laptop camera",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1",
     "start": "node server.js",
     "postinstall": "node scripts/download-model.js"
   },
-  "keywords": [],
+  "keywords": [
+    "hologram",
+    "peppers-ghost",
+    "three.js",
+    "mediapipe",
+    "hand-tracking",
+    "gestures",
+    "anatomy",
+    "education"
+  ],
   "author": "",
-  "license": "ISC",
+  "license": "MIT",
   "type": "module",
   "dependencies": {
     "@mediapipe/tasks-vision": "^1.4.0",
