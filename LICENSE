@@ -27,5 +27,6 @@ repository keep their own terms (see "Licences" in README.md):
 
 - public/anatomy/anatomy.glb: derived from BodyParts3D, (c) The Database Center
   for Life Science, CC BY 4.0 (see public/anatomy/ATTRIBUTION.md).
+- public/dinosaurs/*.fbx: Animated LowPoly Dinosaurs by Quaternius, CC0 1.0.
 - public/logo/dsa.svg: the DreamSpace Academy logo, a trademark of its owner;
   not licensed under MIT.

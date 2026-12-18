@@ -32,7 +32,7 @@ which lies flat; the anatomy lesson's x-ray body floats inside it.*
 
 - **4-view hologram renderer** (three.js) for a pyramid placed tip-down on the
   phone, with adjustable view size, centre gap and mirroring.
-- **Scenes** ("creatures"): anatomy (default), atoms & molecules, solar system, optical illusions, DreamSpace Academy logo,
+- **Scenes** ("creatures"): anatomy (default), atoms & molecules, solar system, optical illusions, dinosaurs, ghost, DreamSpace Academy logo,
   Christmas tree, human heart, jet engine, octopus, jellyfish; 1-4 copies.
 - **Touch mode**: one or more cameras find your fingertip in 3D and detect when it
   touches the hologram. Includes automatic screen calibration and a finger
@@ -79,6 +79,20 @@ shows its own caption**.
 
 Each illusion is held at its magic angle, then shaded and turned once to
 reveal the trick. Touch or pinch to skip ahead.
+
+## Dinosaurs and ghost
+
+- **Dinosaurs**: animated low-poly T. rex, Triceratops, Stegosaurus,
+  Velociraptor, Apatosaurus and Parasaurolophus (Quaternius, CC0) charge
+  through a landscape: the ground, trees, rocks and ferns rush past and dust
+  kicks up. Every few seconds, and when touched or pinched, the dinosaur rears
+  up and breathes fire from its mouth; a fact makes clear that real dinosaurs
+  could not. Name and facts (when it lived, size, diet) are shown, and every
+  ~20 s the next species takes over.
+- **Ghost**: a friendly glowing sheet ghost (fitting for a Pepper's *ghost*
+  display) with a rippling hem, blinking eyes and waving arms. Touch it: it
+  shouts "BOO!", vanishes like the original stage illusion and reappears
+  somewhere else.
 
 ## Requirements
 
@@ -214,9 +228,12 @@ public/
     molecules.js          atoms & molecules lesson
     solar.js              solar system lesson
     illusions.js          optical illusions (per-face captions)
+    dinosaurs.js          running, fire-breathing dinosaurs
+    ghost.js              ghost
     text-sprite.js        text labels for scenes
     heart.js engine.js logo.js tree.js octopus.js jellyfish.js butterfly.js
   anatomy/                anatomy.glb + ATTRIBUTION.md
+  dinosaurs/              animated dinosaur models (FBX) + License.txt
   logo/dsa.svg            DreamSpace Academy logo
   models/                 downloaded models (git-ignored)
 docs/hologram.jpg         README photo
@@ -249,6 +266,8 @@ Every scene implements the same small interface: `object`, `hue`, `home`,
 - **Anatomy model**: derived from BodyParts3D, © The Database Center for Life
   Science, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). See
   [public/anatomy/ATTRIBUTION.md](public/anatomy/ATTRIBUTION.md).
+- **Dinosaur models** (`public/dinosaurs/`): "Animated LowPoly Dinosaurs" by
+  Quaternius, CC0 1.0 (public domain); see `public/dinosaurs/License.txt`.
 - **Heart model** (downloaded): NIH 3D Print Exchange, public domain.
 - **Hand model** (downloaded): Google MediaPipe, Apache 2.0.
 - **DreamSpace Academy logo** (`public/logo/dsa.svg`): a trademark of its owner,

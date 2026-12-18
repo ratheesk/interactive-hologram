@@ -10,6 +10,8 @@ import { DSALogo } from './logo.js';
 import { Molecules } from './molecules.js';
 import { SolarSystem } from './solar.js';
 import { Illusions } from './illusions.js';
+import { Ghost } from './ghost.js';
+import { Dinosaurs } from './dinosaurs.js';
 import { Anatomy } from './anatomy.js';
 import { Particles } from './particles.js';
 import { connect } from './net.js';
@@ -55,6 +57,8 @@ const KINDS = {
   molecules: { make: (o) => new Molecules(o), hues: [200, 200, 200, 200] },
   solar: { make: (o) => new SolarSystem(o), hues: [40, 40, 40, 40] },
   illusions: { make: (o) => new Illusions(o), hues: [200, 200, 200, 200] },
+  ghost: { make: (o) => new Ghost(o), hues: [200, 200, 200, 200] },
+  dinosaurs: { make: (o) => new Dinosaurs(o), hues: [110, 110, 110, 110] },
   octopus: { make: (o) => new Octopus(o), hues: [290, 330, 260, 20] },
   jellyfish: { make: (o) => new Jellyfish(o), hues: [190, 300, 160, 45] },
 };
@@ -168,7 +172,7 @@ function touch(p) {
   if (!best) return;
   const nearest = best.c;
   const dist = (c) => Math.min(...zonesOf(c).map(zoneDist));
-  if (['octopus', 'tree', 'heart', 'engine', 'logo', 'anatomy', 'molecules', 'solar', 'illusions'].includes(nearest.kind)) {
+  if (['octopus', 'tree', 'heart', 'engine', 'logo', 'anatomy', 'molecules', 'solar', 'illusions', 'dinosaurs'].includes(nearest.kind)) {
     if (best.d < 0.4) react(nearest, point, best.z.id);
     return;
   }
