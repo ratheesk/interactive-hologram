@@ -41,7 +41,12 @@ function label(text) {
   c.width = 512;
   c.height = 128;
   const ctx = c.getContext('2d');
-  ctx.font = 'bold 64px system-ui, sans-serif';
+  // Largest font that fits the label, so short words like "Fan" aren't tiny.
+  let px = 120;
+  do {
+    ctx.font = `bold ${px}px system-ui, sans-serif`;
+    px -= 4;
+  } while (ctx.measureText(text).width > 470 && px > 40);
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.shadowColor = '#00d0ff';
@@ -110,11 +115,13 @@ export class JetEngine {
     const part = (name, explode, labelAt) => {
       const g = new THREE.Group();
       this.spinner.add(g);
-      const p = { g, explode: new THREE.Vector3(...explode), rotors: [] };
+      const p = { g, explode: new THREE.Vector3(...explode), rotors: [], mats: [] };
       if (name) {
+        // One big caption at a time under the engine (labelAt kept for reference).
         p.label = label(name);
-        p.label.position.set(...labelAt);
-        g.add(p.label);
+        p.label.position.set(0, -1.45, 0);
+        p.label.scale.set(3.3, 0.83, 1);
+        this.object.add(p.label);
       }
       this.parts.push(p);
       return p;
@@ -129,8 +136,6 @@ export class JetEngine {
     cone.position.x = 1.3;
     fan.g.add(fanRotor, cone);
     fan.rotors.push({ r: fanRotor, speed: 9 });
-    fan.g.position.x = 0; // label sits above the fan when exploded
-    fan.label.position.x = 1.1;
 
     // Low-pressure compressor.
     const lpc = part('Compressor', [0.62, 0, 0], [0.65, 0.72, 0]);
@@ -200,6 +205,16 @@ export class JetEngine {
     casing.g.add(lip);
     casing.g.add(shell([[0.85, 0.36], [0.4, 0.3], [0.0, 0.3], [-0.35, 0.38], [-0.7, 0.44]], 0x3aa8d8, 0.35));
 
+    // Remember each part's materials so the guided tour can light a stage up.
+    for (const p of this.parts) {
+      p.g.traverse((o) => {
+        if (o.isMesh && o.material.uniforms?.uStrength && !p.mats.includes(o.material)) {
+          o.material.baseStrength = o.material.uniforms.uStrength.value;
+          p.mats.push(o.material);
+        }
+      });
+    }
+
     // Shaft (stays in the middle).
     const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 2.4, 12), metal(0xbfefff, 1));
     shaft.rotation.z = Math.PI / 2;
@@ -236,13 +251,18 @@ export class JetEngine {
     if (this.state !== 'running') return false;
     this.state = 'opening';
     this.stateT = 0;
+    // Turn to a 45° angle (between two pyramid faces) so all four sides see a
+    // clear, diagonal exploded view instead of two of them looking end-on.
+    const q = Math.PI / 2;
+    this.yawFrom = this.yaw;
+    this.yawTo = Math.round((this.yaw - q / 2) / q) * q + q / 2;
     return true;
   }
 
   update(dt) {
     this.time += dt;
     this.stateT += dt;
-    const DUR = { opening: 1.2, open: 5, closing: 1.4 };
+    const DUR = { opening: 1.4, open: 7.2, closing: 1.4 };
     if (this.state === 'opening') {
       this.open = ease(Math.min(1, this.stateT / DUR.opening));
       if (this.stateT >= DUR.opening) [this.state, this.stateT] = ['open', 0];
@@ -262,12 +282,21 @@ export class JetEngine {
 
     // Slow yaw so every pyramid side sees the side and the intake; it pauses
     // while exploded so the stages and labels are easy to read.
-    this.yaw = (this.yaw ?? 0) + dt * 0.35 * (1 - o);
+    if (this.state === 'running') this.yaw = (this.yaw ?? 0) + dt * 0.35;
+    else if (this.state === 'opening') this.yaw = this.yawFrom + (this.yawTo - this.yawFrom) * o;
     this.spinner.rotation.y = this.yaw;
+
+    // Guided tour while exploded: name one stage at a time (front to back) and
+    // light it up.
+    const named = this.parts.filter((p) => p.label);
+    const step = this.state === 'open' ? Math.min(named.length - 1, Math.floor(this.stateT / (DUR.open / named.length))) : -1;
 
     for (const p of this.parts) {
       p.g.position.copy(p.explode).multiplyScalar(o);
-      if (p.label) p.label.material.opacity = Math.max(0, (o - 0.5) * 2);
+      const active = step >= 0 && named[step] === p;
+      if (p.label) p.label.material.opacity += ((active ? 1 : 0) - p.label.material.opacity) * Math.min(1, dt * 10);
+      const glow = active ? 2.2 : 1;
+      for (const m of p.mats) m.uniforms.uStrength.value += (m.baseStrength * glow - m.uniforms.uStrength.value) * Math.min(1, dt * 8);
       for (const { r, speed } of p.rotors) r.rotation.x += dt * speed * (1 - 0.7 * o);
     }
 
