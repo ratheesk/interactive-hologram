@@ -291,6 +291,31 @@ gear.addEventListener('click', (e) => {
   openPanel(panel.hidden);
 });
 document.getElementById('close').addEventListener('click', () => openPanel(false));
+// Big screen: fullscreen on the OTHER display (e.g. a TV on HDMI), using
+// Chrome's Window Management API. Chrome asks permission the first time.
+document.getElementById('bigscreen').addEventListener('click', async () => {
+  try {
+    if (!('getScreenDetails' in window)) throw new Error('no multi-screen support');
+    const details = await window.getScreenDetails();
+    const others = details.screens.filter((s) => s !== details.currentScreen);
+    const target = others.find((s) => !s.isInternal) || others[0];
+    if (!target) throw new Error('only one screen');
+    await document.documentElement.requestFullscreen({ screen: target, navigationUI: 'hide' });
+    openPanel(false);
+    sendInfo(); // new size and pixel density
+  } catch (e) {
+    // e.g. permission just granted (the click expired), or no second screen:
+    // a second click works, or drag the window there and use Fullscreen.
+    const p = document.getElementById('panel');
+    let note = p.querySelector('.note');
+    if (!note) {
+      note = document.createElement('p');
+      note.className = 'note';
+      p.append(note);
+    }
+    note.textContent = `Big screen: ${e.message}. Click again, or drag this window to the big screen and press Fullscreen.`;
+  }
+});
 document.getElementById('fullscreen').addEventListener('click', async () => {
   try {
     await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
@@ -547,9 +572,13 @@ function calibEnd() {
 // ---- Network: events from the laptop (control page / hand tracker) -------
 const statusDot = document.getElementById('status');
 function displayInfo() {
+  // Real pixel density when the screen size is known (big screens); otherwise
+  // the tracker assumes a phone.
+  const inches = Number(holo.settings.inches) || 0;
+  const pxPerMeter = inches > 0 ? Math.hypot(screen.width, screen.height) / (inches * 0.0254) : undefined;
   return {
     type: 'display-info', w: window.innerWidth, h: window.innerHeight,
-    size: holo.settings.size, gap: holo.settings.gap,
+    size: holo.settings.size, gap: holo.settings.gap, pxPerMeter,
   };
 }
 // `?preview` = offline preview: never joins the network, so it can't answer

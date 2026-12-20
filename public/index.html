@@ -45,6 +45,11 @@
     }
     #panel input[type=range] { flex: 1; max-width: 170px; accent-color: #3fe0ff; }
     #panel input[type=checkbox] { accent-color: #3fe0ff; width: 16px; height: 16px; }
+    #panel input[type=number] {
+      width: 90px; padding: 7px 9px; border: 1px solid #1f3a4b; border-radius: 0; background: #030a0f;
+      color: #d4ecf5; font: 12px 'IBM Plex Mono', Consolas, monospace; letter-spacing: 0;
+    }
+    #panel .note { margin: 8px 0 0; color: #ffb547; }
     #panel select {
       appearance: none; max-width: 190px; padding: 7px 28px 7px 9px; border: 1px solid #1f3a4b; border-radius: 0;
       color: #d4ecf5; font: 12px 'IBM Plex Mono', Consolas, monospace; letter-spacing: 0; text-transform: none;
@@ -82,8 +87,10 @@
     <label>Creature <select id="kind"><option value="anatomy">Anatomy (human body)</option><option value="molecules">Atoms &amp; molecules</option><option value="solar">Solar system</option><option value="illusions">Optical illusions</option><option value="ghost">Ghost</option><option value="dinosaurs">Dinosaurs</option><option value="butterflies">Butterflies</option><option value="logo">DreamSpace Academy logo</option><option value="tree">Christmas tree</option><option value="heart">Human heart</option><option value="engine">Jet engine</option><option value="octopus">Octopus</option><option value="jellyfish">Jellyfish</option></select></label>
     <label>How many <input type="range" id="count" min="1" max="4" step="1" /></label>
     <label>Mirror for pyramid <input type="checkbox" data-setting="flip" /></label>
+    <label title="Diagonal of this screen in inches. 0 = phone. Used to measure the hologram in real units for touch.">Screen size (in) <input type="number" data-setting="inches" min="0" max="150" step="0.5" placeholder="0 = phone" /></label>
     <div class="row">
       <button id="fullscreen">Fullscreen</button>
+      <button id="bigscreen" title="Fullscreen on the other display (HDMI / external screen)">Big screen</button>
       <button id="close">Done</button>
     </div>
   </div>

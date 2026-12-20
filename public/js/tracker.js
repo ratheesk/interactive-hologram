@@ -90,6 +90,8 @@ const BONES = [
 ];
 
 let display = null;
+/** CSS px per metre on the hologram screen: sent by a big screen, else a phone's. */
+const pxPerMeter = () => display?.pxPerMeter || M.CSS_PX_PER_METER;
 let busy = false;
 let zones = []; // creature touch zones from the phone: { a, b, r, hit } in world units
 let targetWaiter = null; // resolves with the phone's calibration-dot position
@@ -321,7 +323,7 @@ class Cam {
     const n = this.toward;
     const { u } = M.worldScale(display);
     const D0 = this.focal() / this.mapScale();
-    const D = ((this.calib.kc || 1) * this.focal() * M.CSS_PX_PER_METER) / h.ppm;
+    const D = ((this.calib.kc || 1) * this.focal() * pxPerMeter()) / h.ppm;
     // Hand-size depth is only good to ~±1-2 cm (the hologram is ~2 cm). A side
     // viewer sees this axis as left/right, so for them it isn't used.
     const sideViewer = ['left', 'right'].includes($('viewer').value);
@@ -1022,7 +1024,7 @@ async function fingerCalibrate() {
       }
       c.calib.kc = median(ss.map((s) => {
         const depth = s.T.x * n.x + s.T.z * n.z;
-        return ((D0 - depth * u) * s.ppm) / (c.focal() * M.CSS_PX_PER_METER);
+        return ((D0 - depth * u) * s.ppm) / (c.focal() * pxPerMeter());
       }));
       c.calib.off = { x: ox, y: oy };
       c.save();

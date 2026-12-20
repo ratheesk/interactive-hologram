@@ -132,6 +132,22 @@ The tracker page also has a **Phone QR code** button.
 On the phone, tap **⚙** to change the scene, the number of copies, the view
 size, the centre gap and mirroring.
 
+## Big screen (HDMI)
+
+The hologram page works on any screen. With a TV or monitor connected to the
+laptop (Windows: **Win + P → Extend**):
+
+1. Open `http://localhost:8080/` on the laptop and tap **⚙ → Big screen**.
+   Chrome asks once for permission to use your screens, and the hologram goes
+   fullscreen on the big screen. Alternatively, drag the window there and
+   press **Fullscreen**.
+2. Close the hologram page on the phone, so only one display is connected.
+3. In **⚙**, set **Screen size (in)** to the screen's diagonal, then adjust
+   **View size** and **Centre gap** so the four views sit under the faces of
+   the pyramid.
+4. Use **Gestures** right away. For **Touch**, aim the camera at the big
+   screen and run both calibrations again.
+
 ## Touch mode
 
 1. Open the hologram on the phone and put the pyramid on it.

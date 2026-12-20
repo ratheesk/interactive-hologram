@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Big screen support** (for example a TV on HDMI):
+  - The ⚙ **Big screen** button shows the hologram fullscreen on the other
+    display. It uses Chrome's Window Management API, which asks permission
+    once.
+  - ⚙ **Screen size (inches)** gives the tracker the screen's real pixel
+    density for touch depth. 0 means a phone.
+
 ### Changed
 
 - **Tracker page redesigned** as the HOLO//TRACK console (dark theme):

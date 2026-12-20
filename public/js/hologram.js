@@ -21,6 +21,7 @@ export class HologramRenderer {
       gap: 0.12, // side of the empty centre square under the pyramid tip
       flip: true, // mirror for the reflection (turn off to view without a pyramid)
       guides: false,
+      inches: 0, // screen diagonal; 0 = a phone (default pixel density)
     };
 
     // One camera per pyramid face. Bottom of the screen = front of the scene.
