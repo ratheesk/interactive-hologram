@@ -1,6 +1,6 @@
 {
   "name": "interactive-hologram",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "Interactive Pepper's-ghost hologram on a phone, controlled by touch or hand gestures through a laptop camera",
   "scripts": {
     "start": "node server.js",

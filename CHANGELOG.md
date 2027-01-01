@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [2.1.0] - 2027-01-01
+
+Big screen, a portable version without Node, and multi-person gestures.
+
 ### Added
 
 - **Big screen support** (for example a TV on HDMI):
@@ -124,6 +128,7 @@ Tagged `v1-touch`: the touch-only version.
   touch), beating heart (NIH 3D), jet engine with an exploded view, and the
   animated DreamSpace Academy logo.
 
-[Unreleased]: https://github.com/ratheesk/interactive-hologram/compare/v2.0.0...HEAD
+[Unreleased]: https://github.com/ratheesk/interactive-hologram/compare/v2.1.0...HEAD
+[2.1.0]: https://github.com/ratheesk/interactive-hologram/compare/v2.0.0...v2.1.0
 [2.0.0]: https://github.com/ratheesk/interactive-hologram/compare/v1-touch...v2.0.0
 [1.0.0-touch]: https://github.com/ratheesk/interactive-hologram/releases/tag/v1-touch
