@@ -1193,7 +1193,11 @@ function trackGestures(dt) {
   window.gestureState = gestures;
   if (ev.grab || ev.release) net.send({ type: 'spin', auto: false }); // grabbed / let go: no auto-rotation
   if (ev.resume) net.send({ type: 'spin', auto: true }); // ✌: rotate again
-  if (ev.toggled) setStatus(gestures.on ? 'Gesture control ON — move your pointing finger; pinch to click; 3 fingers to stop.' : 'Gesture control OFF — hold ✌ to start.', gestures.on ? 'ok' : '');
+  if (ev.toggled) {
+    setStatus(gestures.on ? 'Gesture control ON — move your pointing finger; pinch to click; 3 fingers to stop. Other people are ignored until you stop.'
+      : ev.ownerLeft ? 'The controlling person left the view — control is free: anyone can hold ✌ to start.'
+      : 'Gesture control OFF — anyone can hold ✌ to start.', gestures.on ? 'ok' : '');
+  }
 }
 
 function track() {
@@ -1250,6 +1254,13 @@ function drawAll() {
     const cam = cams.find((c) => c.calib) || cams[0];
     const ctx = cam.octx;
     const h = gestures.hand;
+    // Other people's hands while someone has control: marked as ignored.
+    for (const o of gestures.ignored) {
+      hudChip(ctx, 'IGNORED', o.lm[0].x * cam.W, o.lm[0].y * cam.H + 62, { size: 16, color: HUD.ink, align: 'center' });
+    }
+    if (h && gestures.on) {
+      hudChip(ctx, 'CONTROLLER', h.lm[0].x * cam.W, h.lm[0].y * cam.H + 62, { size: 16, color: HUD.green, align: 'center' });
+    }
     if (h) {
       // Ring around the followed hand's index fingertip.
       const tip = h.lm[8];

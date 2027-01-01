@@ -4,6 +4,7 @@
   "description": "Interactive Pepper's-ghost hologram on a phone, controlled by touch or hand gestures through a laptop camera",
   "scripts": {
     "start": "node server.js",
+    "build:portable": "node scripts/build-portable.mjs",
     "postinstall": "node scripts/download-model.js"
   },
   "keywords": [

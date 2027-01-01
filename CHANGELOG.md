@@ -14,9 +14,22 @@ All notable changes to this project are documented here. The format follows
     once.
   - ⚙ **Screen size (inches)** gives the tracker the screen's real pixel
     density for touch depth. 0 means a phone.
+- **Portable version without Node**:
+  - `npm run build:portable` makes a zip that runs on any Windows laptop
+    with Chrome.
+  - **Start Hologram.bat** serves the app through PowerShell's built-in
+    HttpListener, then opens the tracker and hologram windows.
+- **Same-browser link**: pages in one browser talk over `BroadcastChannel`
+  as well as the WebSocket relay, and duplicate messages are dropped.
+  The tracker and the hologram on a monitor therefore need no server.
 
 ### Changed
 
+- **Gestures with several people**:
+  - The first person to show ✌ keeps control, and other people's hands are
+    ignored (marked IGNORED on the feed).
+  - Only the controller's own left hand acts as the modifier.
+  - Control is freed by the stop sign, or after 3 s out of view.
 - **Tracker page redesigned** as the HOLO//TRACK console (dark theme):
   - A status bar with indicator lights and a clock.
   - Framed camera feeds with a LIVE marker.

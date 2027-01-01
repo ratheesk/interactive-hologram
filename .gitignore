@@ -3,3 +3,4 @@ public/models/
 .DS_Store
 Thumbs.db
 debug/
+dist/

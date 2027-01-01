@@ -148,6 +148,26 @@ laptop (Windows: **Win + P → Extend**):
 4. Use **Gestures** right away. For **Touch**, aim the camera at the big
    screen and run both calibrations again.
 
+### Portable version (no Node)
+
+For a Windows laptop without Node, where one Chrome shows both the tracker
+and the hologram (on a monitor):
+
+1. On a machine with the project installed, run `npm run build:portable`.
+   It makes `dist/hologram-portable/` and `dist/hologram-portable.zip`
+   (about 25 MB).
+2. Copy the zip to the other laptop, unzip it, and double-click
+   **Start Hologram.bat**.
+   - A small PowerShell script serves the files on `http://localhost:8080`,
+     using Windows' built-in HttpListener.
+   - Chrome opens the tracker, and the hologram in a second window.
+3. Move the hologram to the monitor with **⚙ → Big screen**, pick the camera
+   in the tracker, and use **Gestures**.
+
+The two pages talk inside the browser (`BroadcastChannel`), so there is no
+relay server and no phone support. `README.txt` in the folder has the
+steps for the people running it.
+
 ## Touch mode
 
 1. Open the hologram on the phone and put the pyramid on it.
@@ -187,6 +207,16 @@ fist does. An open hand is the resting pose and never triggers anything.
 When zoomed in, turning pivots around the zoomed spot so it stays in view.
 The tracker page also has a **Reset view** button that does the same.
 
+**Several people in view:** the first person to hold ✌ takes control.
+
+- Their right hand is followed frame to frame, by position and size.
+- Their left hand is the one beside it at a similar size, so it is at the
+  same distance from the camera.
+- Everyone else's hands are marked **IGNORED** on the tracker and do
+  nothing.
+- Control is free again when that person stops (three fingers) or stays out
+  of view for 3 seconds. A brief dip out of view keeps control.
+
 How gestures are recognised:
 
 - MediaPipe HandLandmarker gives 21 3D joints per hand and whether it is a
@@ -194,7 +224,8 @@ How gestures are recognised:
 - Each finger is classified as extended or folded from the bend angles at its
   three joints, with hysteresis; a pose must hold for a few frames.
 - Hand motion is smoothed with a One Euro filter.
-- When several people are in view, the biggest (closest) hands are used.
+- With nobody in control, a right hand showing ✌ is picked first; otherwise
+  the biggest (closest) one.
 
 ## Anatomy model
 

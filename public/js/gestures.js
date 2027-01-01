@@ -15,6 +15,11 @@
 //   ✌✌ V with both hands, held ~1 s -> reset the view
 //   ✌  left V     + right pinch -> zoom OUT from the pointed spot (on release)
 //
+// Several people: whoever shows ✌ first takes control. Their right hand is then
+// followed frame to frame (position + size) and everyone else's hands are
+// ignored, until they stop (3 fingers) or leave the view for OWNER_TIMEOUT s.
+// Their left hand is the one beside the right at a similar size (same depth).
+//
 // Fingers are classified from the hand SKELETON: the accumulated bend angles at
 // each finger's three joints, from MediaPipe's 3D world landmarks (the method
 // Google describes for its own gesture classification). Bend angles stay reliable
@@ -33,6 +38,7 @@ const FINGERS = { index: INDEX, middle: MIDDLE, ring: RING, pinky: PINKY };
 const EXTENDED_BELOW = 70;
 const FOLDED_ABOVE = 125;
 const STEADY_FRAMES = 3; // a gesture must last this many frames to count
+const OWNER_TIMEOUT = 3; // s: controller's hand out of view this long -> control is free
 
 const sub = (a, b) => ({ x: a.x - b.x, y: a.y - b.y, z: a.z - b.z });
 const len = (v) => Math.hypot(v.x, v.y, v.z);
@@ -57,6 +63,15 @@ const palm = (wl) => d3(wl[WRIST], wl[MIDDLE[0]]);
 /** Pinch amount: thumb-tip to index-tip distance relative to hand size. */
 export function pinchRatio(wl) {
   return d3(wl[THUMB[3]], wl[INDEX[3]]) / palm(wl);
+}
+
+/** State-free pose check, to spot who is showing ✌ before anyone has control. */
+function quickPose(wl) {
+  const mid = (EXTENDED_BELOW + FOLDED_ABOVE) / 2;
+  const up = {};
+  for (const [name, joints] of Object.entries(FINGERS)) up[name] = fingerCurl(wl, joints) < mid;
+  if (up.index && up.middle && !up.ring && !up.pinky) return d3(wl[INDEX[3]], wl[MIDDLE[3]]) > palm(wl) * 0.3 ? 'v' : 'two';
+  return 'other';
 }
 
 /** Apparent hand size in the image (px) — bigger = closer to the camera. */
@@ -129,26 +144,72 @@ export class GestureController {
     this.resetTime = 0; // how long ✌✌ has been held
     this.resetLatched = false;
     this.resetting = false;
+    this.owner = null; // controller's right hand { x, y, size } in image px, while control is on
+    this.ownerLost = 0; // s the controller's hand has been out of view
+    this.ignored = []; // other people's hands (for the tracker overlay)
   }
 
   /**
-   * Split the hands into the controlling hand and (if two are up) the left
-   * modifier hand. Uses handedness when the two disagree; otherwise image
-   * position (with this camera feed the user's right hand is on the image's right).
+   * Choose the controlling RIGHT hand and its person's LEFT (modifier) hand.
+   * - Control on: follow the controller's right hand (nearest to where it was,
+   *   at a similar size). Other people's hands are ignored.
+   * - Control off: a right hand showing ✌ comes first, so the first person to
+   *   sign takes control; otherwise the biggest (closest) right hand.
+   * The left hand must be beside that right hand at a similar size. Handedness
+   * is used when known; otherwise image position (in this camera feed the
+   * user's right hand is on the image's right).
    */
-  splitHands(hands, W, H) {
-    const two = [...hands].sort((a, b) => imageSize(b.lm, W, H) - imageSize(a.lm, W, H)).slice(0, 2);
-    if (two.length === 0) return { right: null, left: null };
-    if (two.length === 1) {
-      // One hand: only a right hand controls; a lone left hand just modifies.
-      const [h] = two;
-      return h.side === 'left' ? { right: null, left: h } : { right: h, left: null };
+  pickHands(hands, W, H, dt) {
+    const all = hands.map((h) => ({ h, size: imageSize(h.lm, W, H), x: h.lm[WRIST].x * W, y: h.lm[WRIST].y * H }));
+    let right = null;
+    if (this.owner) {
+      const o = this.owner;
+      // Near where it was; a little more room after a short loss, but never so
+      // much that a neighbour's hand gets taken over.
+      const reach = o.size * (3 + 2 * Math.min(1, this.ownerLost));
+      let best = Infinity;
+      for (const s of all) {
+        const ratio = s.size / o.size;
+        if (ratio < 0.5 || ratio > 2) continue; // much nearer or farther: someone else
+        const d = Math.hypot(s.x - o.x, s.y - o.y) + (s.h.side === 'left' ? o.size * 2 : 0);
+        if (d < reach && d < best) {
+          best = d;
+          right = s;
+        }
+      }
+      if (right) {
+        this.owner = { x: right.x, y: right.y, size: right.size };
+        this.ownerLost = 0;
+      } else this.ownerLost += dt;
+    } else {
+      const rights = all.filter((s) => s.h.side !== 'left').sort((a, b) => b.size - a.size);
+      right = rights.find((s) => quickPose(s.h.wl) === 'v') || rights[0] || null;
+      // A different person's hand: their sign starts fresh (no latch from the last one).
+      const last = this.lastPick;
+      if (right && last && Math.hypot(right.x - last.x, right.y - last.y) > 3 * Math.max(right.size, last.size)) {
+        this.vLatched = false;
+        this.vTime = 0;
+      }
     }
-    let [r, l] = two;
-    if (r.side && l.side && r.side !== l.side) {
-      if (r.side === 'left') [r, l] = [l, r];
-    } else if (r.lm[WRIST].x < l.lm[WRIST].x) [r, l] = [l, r]; // fallback: right hand on the image's right
-    return { right: r, left: l };
+    this.lastPick = right ? { x: right.x, y: right.y, size: right.size } : this.lastPick;
+    let left = null;
+    if (right) {
+      let best = Infinity;
+      for (const s of all) {
+        if (s === right) continue;
+        const ratio = s.size / right.size;
+        if (ratio < 0.5 || ratio > 2) continue;
+        const sideOk = s.h.side && right.h.side && s.h.side !== right.h.side ? s.h.side === 'left' : s.x < right.x;
+        if (!sideOk) continue;
+        const d = Math.hypot(s.x - right.x, s.y - right.y);
+        if (d < right.size * 6 && d < best) {
+          best = d;
+          left = s;
+        }
+      }
+    }
+    this.ignored = this.owner ? all.filter((s) => s !== right && s !== left).map((s) => s.h) : [];
+    return { right: right?.h || null, left: left?.h || null, rightSize: right?.size || 0 };
   }
 
   /** Classify the hand pose from the skeleton (with hysteresis + steadiness). */
@@ -187,10 +248,20 @@ export class GestureController {
    */
   update(hands, W, H, dt) {
     const ev = { toggled: false, clicked: false };
-    // Follow the closest person's hand: the biggest in the image. Stick with the
-    // current hand unless another is clearly bigger (avoids flicking between people).
-    // Two hands: right controls, left modifies. One hand: it controls.
-    const { right, left } = this.splitHands(hands, W, H);
+    // Right hand controls, left modifies; with several people, the controller's.
+    const { right, left, rightSize } = this.pickHands(hands, W, H, dt);
+    // The controller left (hand out of view too long): control is free again.
+    if (this.owner && this.ownerLost > OWNER_TIMEOUT) {
+      this.owner = null;
+      if (this.on) {
+        this.on = false;
+        ev.toggled = true;
+        ev.ownerLeft = true;
+        if (this.grabbing) ev.release = true;
+        this.grabbing = false;
+        this.pinched = false;
+      }
+    }
     this.leftHand = left;
     if (left) {
       const lp = GestureController.prototype.classify.call(this.leftPose, left.wl);
@@ -209,7 +280,7 @@ export class GestureController {
       this.leftPose.candidate = null;
     }
     // Everything (start/stop, turn, point, pinch) is done by the RIGHT hand only.
-    const pick = right ? { h: right, size: imageSize(right.lm, W, H) } : null;
+    const pick = right ? { h: right, size: rightSize } : null;
     if (!pick) {
       this.hand = null;
       this.vTime = 0;
@@ -264,6 +335,9 @@ export class GestureController {
         } else {
           this.on = !this.on;
           ev.toggled = true;
+          // Control belongs to the person who made the sign, until they stop.
+          this.owner = this.on ? { x: lm[WRIST].x * W, y: lm[WRIST].y * H, size: pick.size } : null;
+          this.ownerLost = 0;
           this.origin = null; // re-centre the pointer on the hand's current position
           this.tipX.reset();
           this.tipY.reset();
